@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue';
 import { MAX_ANSWER_LENGTH, MAX_PROMPT_LENGTH } from '../shared/practice.ts';
-import type { PracticeDetail, PracticeSummary, ReviewState } from '../shared/practice.ts';
+import type { PracticeDetail, PracticeSummary, ReviewReport } from '../shared/practice.ts';
 import { api } from './api.ts';
 import { renderPrompt } from './markdown.ts';
 import ReviewPanel from './ReviewPanel.vue';
@@ -16,10 +16,10 @@ const answer = ref('');
 const promptMode = ref<'edit' | 'preview'>('edit');
 const busy = ref(false);
 const error = ref('');
-const reviewState = shallowRef<ReviewState>({ state: 'pending' });
+const reports = shallowRef<ReviewReport[]>([]);
 const reviewUnavailable = ref(false);
-const showingReview = ref(false);
-const selectedReviewId = ref('');
+const selectedReportFile = ref('');
+const selectedAnnotationId = ref('');
 let fetchingReview: PracticeDetail | undefined;
 let reviewTimer: number | undefined;
 const promptInput = ref<HTMLTextAreaElement>();
@@ -32,7 +32,10 @@ const preview = computed(() => renderPrompt(prompt.value));
 const words = computed(() => answer.value.match(/[\p{Script=Latin}\p{N}]+(?:['’\u2010-][\p{Script=Latin}\p{N}]+)*/gu)?.length ?? 0);
 const round = (id: string) => `第 ${Number(id)} 轮`;
 const describe = (value: unknown) => value instanceof Error ? value.message : '无法访问本地练习室。';
-const review = computed(() => reviewState.value.state === 'ready' ? reviewState.value.review : null);
+const activeReport = computed(() => {
+  const report = reports.value.find(({ file }) => file === selectedReportFile.value);
+  return report?.state === 'ready' ? report : undefined;
+});
 
 async function refreshList() {
   practices.value = await api.list();
@@ -56,22 +59,20 @@ function setPractice(detail: PracticeDetail) {
 }
 
 function resetReview() {
-  reviewState.value = { state: 'pending' };
+  reports.value = [];
   reviewUnavailable.value = false;
-  showingReview.value = false;
-  selectedReviewId.value = '';
+  returnToAnswer();
 }
 
-function toggleReview() {
-  if (!review.value || busy.value) return;
-  showingReview.value = !showingReview.value;
-  selectedReviewId.value = '';
+function returnToAnswer() {
+  selectedReportFile.value = '';
+  selectedAnnotationId.value = '';
 }
 
-function selectReview(id: string) {
-  if (!review.value || busy.value) return;
-  showingReview.value = true;
-  selectedReviewId.value = id;
+function selectReport(file: string) {
+  if (busy.value || file === selectedReportFile.value) return;
+  selectedReportFile.value = file;
+  selectedAnnotationId.value = '';
 }
 
 async function refreshReview() {
@@ -79,15 +80,14 @@ async function refreshReview() {
   if (!detail || fetchingReview === detail) return;
   fetchingReview = detail;
   try {
-    const next = await api.review(detail.id, detail.attempt.id);
+    const next = await api.reviews(detail.id, detail.attempt.id);
     if (current.value !== detail) return;
     reviewUnavailable.value = false;
-    if (JSON.stringify(next) !== JSON.stringify(reviewState.value)) reviewState.value = next;
-    if (next.state !== 'ready') {
-      showingReview.value = false;
-      selectedReviewId.value = '';
-    } else if (!next.review.annotations.some(({ id }) => id === selectedReviewId.value)) {
-      selectedReviewId.value = '';
+    if (JSON.stringify(next) !== JSON.stringify(reports.value)) reports.value = next;
+    if (!activeReport.value) {
+      returnToAnswer();
+    } else if (!activeReport.value.review.annotations.some(({ id }) => id === selectedAnnotationId.value)) {
+      selectedAnnotationId.value = '';
     }
   } catch {
     if (current.value === detail) reviewUnavailable.value = true;
@@ -227,7 +227,7 @@ onUnmounted(() => {
           </select>
           <button v-if="current" class="control" type="button" :disabled="busy"
             :title="current.attempt.folder" @click="openFolder">打开文件夹</button>
-          <button v-if="!showingReview" class="control primary" type="button" :disabled="!canSave" @click="save">保存本次练习</button>
+          <button v-if="!activeReport" class="control primary" type="button" :disabled="!canSave" @click="save">保存本次练习</button>
         </div>
       </header>
 
@@ -235,9 +235,9 @@ onUnmounted(() => {
       <div class="work-layout-container">
         <div class="work-layout" :class="{ 'has-review-sidebar': current }">
           <div class="editor-region">
-            <ReviewPanel v-if="showingReview && current && review" :key="current.id + '/' + current.attempt.id"
-              :prompt="current.attempt.prompt" :answer="current.attempt.answer" :review="review"
-              :selected-id="selectedReviewId" @select="selectReview" @close="selectedReviewId = ''" />
+            <ReviewPanel v-if="current && activeReport" :key="current.attempt.folder + '/' + activeReport.file"
+              :prompt="current.attempt.prompt" :answer="current.attempt.answer" :review="activeReport.review"
+              :selected-id="selectedAnnotationId" @select="selectedAnnotationId = $event" @close="selectedAnnotationId = ''" />
             <div v-else class="editor-grid">
         <section class="editor-pane" aria-labelledby="prompt-title">
           <div class="pane-head">
@@ -268,9 +268,9 @@ onUnmounted(() => {
               <span role="status">{{ busy ? '处理中…' : dirty ? '有未保存的编辑' : current ? `已保存 · ${round(current.attempt.id)}` : '写完后保存本次练习' }}</span>
             </footer>
           </div>
-          <ReviewSidebar v-if="current" :key="current.id + '/' + current.attempt.id" :state="reviewState"
-            :unavailable="reviewUnavailable" :active="showingReview" :selected-id="selectedReviewId" :busy="busy"
-            @toggle="toggleReview" @select="selectReview" />
+          <ReviewSidebar v-if="current" :key="current.attempt.folder" :reports="reports" :active-report="activeReport"
+            :unavailable="reviewUnavailable" :selected-id="selectedAnnotationId" :busy="busy"
+            @select-report="selectReport" @return-to-answer="returnToAnswer" @select="selectedAnnotationId = $event" />
         </div>
       </div>
     </main>

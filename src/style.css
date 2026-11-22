@@ -99,7 +99,10 @@ button:focus-visible, select:focus-visible, a:focus-visible {
 .rail-note { margin: 7px 0 0; color: var(--muted); font-size: .79rem; line-height: 1.6; overflow-wrap: anywhere; }
 .rail-error { color: #842d29; }
 .rail-status, .rail-count { color: var(--muted); font-size: .72rem; white-space: nowrap; }
-.review-toggle { margin-top: 9px; width: 100%; }
+.review-reports { margin: 8px 0 0; }
+.review-file-error { padding: 7px 10px; font-size: .83rem; overflow-wrap: anywhere; }
+.review-file-error .rail-note { margin-top: 2px; }
+.rail-action { padding: 3px 6px; }
 .category-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin-top: 8px; }
 .category-tile {
   display: flex; align-items: baseline; justify-content: space-between; gap: 4px;
@@ -108,7 +111,6 @@ button:focus-visible, select:focus-visible, a:focus-visible {
 }
 .category-tile strong { font-size: .82rem; font-variant-numeric: tabular-nums; }
 .category-tile:hover, .category-tile[aria-pressed="true"] { border-color: var(--mark); }
-.all-filter { padding: 3px 6px; }
 .all-filter[aria-pressed="true"] { background: var(--light-green); }
 
 @container (min-width: 665px) {

@@ -1,13 +1,18 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import type { Judgment, ReviewState } from '../shared/practice.ts';
+import type { Judgment, ReviewReport } from '../shared/practice.ts';
 import { judgmentLabel, kindLabel, reviewStatus } from './review-labels.ts';
 
-const props = defineProps<{ state: ReviewState; unavailable: boolean; active: boolean; selectedId: string; busy: boolean }>();
-const emit = defineEmits<{ toggle: []; select: [id: string] }>();
+const props = defineProps<{
+  reports: ReviewReport[];
+  activeReport?: Extract<ReviewReport, { state: 'ready' }>;
+  unavailable: boolean;
+  selectedId: string;
+  busy: boolean;
+}>();
+const emit = defineEmits<{ selectReport: [file: string]; returnToAnswer: []; select: [id: string] }>();
 const filter = ref<Judgment | 'all'>('all');
-const review = computed(() => props.state.state === 'ready' ? props.state.review : null);
-const annotations = computed(() => review.value?.annotations ?? []);
+const annotations = computed(() => props.activeReport?.review.annotations ?? []);
 const categories = computed(() => (Object.keys(judgmentLabel) as Judgment[]).map((judgment) => ({
   judgment,
   count: annotations.value.filter((annotation) => annotation.judgment === judgment).length,
@@ -15,6 +20,7 @@ const categories = computed(() => (Object.keys(judgmentLabel) as Judgment[]).map
 const listed = computed(() => filter.value === 'all' ? annotations.value :
   annotations.value.filter((annotation) => annotation.judgment === filter.value));
 
+watch(() => props.activeReport?.file, () => { filter.value = 'all'; });
 watch(() => props.selectedId, (id) => {
   if (id && !listed.value.some((annotation) => annotation.id === id)) filter.value = 'all';
 });
@@ -22,22 +28,32 @@ watch(() => props.selectedId, (id) => {
 
 <template>
   <aside class="review-sidebar" aria-label="批改侧栏">
-    <section class="rail-card review-actions" aria-labelledby="rail-title">
+    <section class="rail-card" aria-labelledby="rail-title">
       <div class="rail-heading">
-        <h2 id="rail-title">批改</h2>
-        <span v-if="review" class="rail-status">{{ reviewStatus[review.status] }}</span>
+        <h2 id="rail-title">批改报告</h2>
+        <button v-if="activeReport" type="button" class="text-button rail-action" :disabled="busy"
+          @click="emit('returnToAnswer')">返回作答</button>
       </div>
-      <button v-if="review" class="control review-toggle" :class="{ primary: !active }" type="button"
-        :disabled="busy" @click="emit('toggle')">{{ active ? '返回作答' : '查看批改' }}</button>
+      <ul v-if="reports.length" class="questions review-reports">
+        <li v-for="report in reports" :key="report.file">
+          <button v-if="report.state === 'ready'" type="button" class="question-link"
+            :aria-current="activeReport?.file === report.file ? 'true' : undefined"
+            :title="report.file" :disabled="busy" @click="emit('selectReport', report.file)">
+            <span>{{ report.title }}</span><span class="rail-status">{{ reviewStatus[report.review.status] }}</span>
+          </button>
+          <div v-else class="review-file-error" :title="report.file">
+            <span>{{ report.title }}</span><p class="rail-note rail-error">{{ report.message }}</p>
+          </div>
+        </li>
+      </ul>
       <p v-if="unavailable" class="rail-note" role="status">暂时无法检查批改文件。</p>
-      <p v-else-if="state.state === 'invalid'" class="rail-note rail-error" role="status">{{ state.message }}</p>
-      <p v-else-if="state.state === 'pending'" class="rail-note" role="status">等待 Agent 批改</p>
+      <p v-else-if="!reports.length" class="rail-note" role="status">等待 Agent 批改</p>
     </section>
 
-    <section v-if="review && annotations.length" class="rail-card category-card" aria-labelledby="category-title">
+    <section v-if="activeReport && annotations.length" class="rail-card category-card" aria-labelledby="category-title">
       <div class="rail-heading">
         <h2 id="category-title">批注类型</h2>
-        <button type="button" class="text-button all-filter" :aria-pressed="filter === 'all'"
+        <button type="button" class="text-button rail-action all-filter" :aria-pressed="filter === 'all'"
           @click="filter = 'all'">全部</button>
       </div>
       <div class="category-grid">
@@ -49,7 +65,7 @@ watch(() => props.selectedId, (id) => {
       </div>
     </section>
 
-    <section v-if="review && annotations.length" class="rail-card annotation-list" aria-labelledby="annotation-list-title">
+    <section v-if="activeReport && annotations.length" class="rail-card annotation-list" aria-labelledby="annotation-list-title">
       <div class="rail-heading">
         <h2 id="annotation-list-title">批注清单</h2>
         <span class="rail-count">{{ listed.length }} 条</span>
