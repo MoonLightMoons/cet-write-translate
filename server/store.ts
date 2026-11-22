@@ -1,0 +1,193 @@
+import { randomUUID } from 'node:crypto';
+import { constants } from 'node:fs';
+import { copyFile, lstat, mkdir, mkdtemp, open, readdir, rename, rmdir, unlink, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import MarkdownIt from 'markdown-it';
+import { MAX_ANSWER_LENGTH, MAX_PROMPT_LENGTH } from '../shared/practice.ts';
+import type { PracticeDetail, PracticeSummary, ReviewState, SavePractice } from '../shared/practice.ts';
+import { parseReview } from './review.ts';
+
+const questionPattern = /^\d{8}-[a-f0-9]{12}$/;
+const attemptPattern = /^\d{6}$/;
+const markdown = new MarkdownIt({ html: false });
+const maxOriginalBytes = 160_000;
+const maxReviewBytes = 768_000;
+
+export class PracticeError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function missing(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT';
+}
+
+async function readText(path: string, maxBytes: number): Promise<string> {
+  const stat = await lstat(path);
+  if (!stat.isFile() || stat.size > maxBytes) throw new Error('Invalid practice file.');
+  const handle = await open(path, 'r');
+  try {
+    const buffer = Buffer.alloc(maxBytes + 1);
+    let length = 0;
+    while (length < buffer.length) {
+      const { bytesRead } = await handle.read(buffer, length, buffer.length - length, length);
+      if (bytesRead === 0) break;
+      length += bytesRead;
+    }
+    if (length > maxBytes) throw new Error('Practice file is too large.');
+    return new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, length));
+  } finally {
+    await handle.close();
+  }
+}
+
+export function practiceTitle(prompt: string): string {
+  const tokens = markdown.parse(prompt, {});
+  const headingIndex = tokens.findIndex(({ type }) => type === 'heading_open');
+  const token = headingIndex >= 0 ? tokens[headingIndex + 1] : tokens.find(({ type }) => type === 'inline');
+  const line = token?.children?.map(({ content, type }) =>
+    type === 'text' || type === 'code_inline' || type === 'image' ? content : /break$/.test(type) ? '\n' : '',
+  ).join('').split('\n').find((value) => value.trim())?.trim();
+  const title = line || prompt.split('\n').find((value) => value.trim())?.trim() || '未命名题目';
+  const chars = [...title];
+  return chars.length > 56 ? `${chars.slice(0, 56).join('')}…` : title;
+}
+
+export class PracticeStore {
+  readonly root: string;
+  private writeTail: Promise<unknown> = Promise.resolve();
+
+  constructor(directory: string) {
+    this.root = resolve(directory);
+  }
+
+  async init(): Promise<void> {
+    await mkdir(this.root, { recursive: true });
+    for (const name of ['AGENTS.md', 'review.schema.json']) {
+      try {
+        await copyFile(new URL(`../spec/${name}`, import.meta.url), join(this.root, name), constants.COPYFILE_EXCL);
+      } catch (error) {
+        if (!(typeof error === 'object' && error && 'code' in error && error.code === 'EEXIST')) throw error;
+      }
+    }
+  }
+
+  private async questionFolder(id: string): Promise<string> {
+    if (!questionPattern.test(id)) throw new PracticeError('找不到这道题。', 404);
+    const folder = join(this.root, id);
+    try {
+      if ((await lstat(folder)).isDirectory()) return folder;
+    } catch (error) {
+      if (!missing(error)) throw error;
+    }
+    throw new PracticeError('找不到这道题。', 404);
+  }
+
+  private async attempts(folder: string): Promise<string[]> {
+    return (await readdir(folder, { withFileTypes: true }))
+      .filter((entry) => entry.isDirectory() && attemptPattern.test(entry.name))
+      .map((entry) => entry.name).sort();
+  }
+
+  async attemptFolder(practiceId: string, attemptId: string): Promise<string> {
+    if (!attemptPattern.test(attemptId)) throw new PracticeError('找不到这轮作答。', 404);
+    const folder = join(await this.questionFolder(practiceId), attemptId);
+    try {
+      if ((await lstat(folder)).isDirectory()) return folder;
+    } catch (error) {
+      if (!missing(error)) throw error;
+    }
+    throw new PracticeError('找不到这轮作答。', 404);
+  }
+
+  async list(): Promise<PracticeSummary[]> {
+    const directories = (await readdir(this.root, { withFileTypes: true }))
+      .filter((entry) => entry.isDirectory() && questionPattern.test(entry.name));
+    const entries = await Promise.all(directories.map(async ({ name }) => {
+      try {
+        const folder = await this.questionFolder(name);
+        const attempts = await this.attempts(folder);
+        const latest = attempts.at(-1);
+        if (!latest) return null;
+        const path = join(folder, latest, 'prompt.md');
+        const prompt = await readText(path, maxOriginalBytes);
+        return { id: name, title: practiceTitle(prompt), attemptCount: attempts.length, time: (await lstat(path)).mtimeMs };
+      } catch (error) {
+        if (missing(error) || (error instanceof PracticeError && error.status === 404)) return null;
+        throw error;
+      }
+    }));
+    return entries.filter((entry) => entry !== null).sort((a, b) => b.time - a.time || b.id.localeCompare(a.id))
+      .map(({ id, title, attemptCount }) => ({ id, title, attemptCount }));
+  }
+
+  async detail(id: string, attemptId?: string): Promise<PracticeDetail> {
+    const parent = await this.questionFolder(id);
+    const attempts = await this.attempts(parent);
+    const selected = attemptId ?? attempts.at(-1);
+    if (!selected || !attempts.includes(selected)) throw new PracticeError('找不到这轮作答。', 404);
+    const folder = await this.attemptFolder(id, selected);
+    const [prompt, answer] = await Promise.all([
+      readText(join(folder, 'prompt.md'), maxOriginalBytes),
+      readText(join(folder, 'answer.txt'), maxOriginalBytes),
+    ]);
+    return { id, title: practiceTitle(prompt), attempts, attempt: { id: selected, prompt, answer, folder } };
+  }
+
+  save(input: SavePractice): Promise<PracticeDetail> {
+    const writing = this.writeTail.then(() => this.writeAttempt(input));
+    this.writeTail = writing.catch(() => undefined);
+    return writing;
+  }
+
+  private async writeAttempt(input: SavePractice): Promise<PracticeDetail> {
+    if (!input || typeof input.prompt !== 'string' || typeof input.answer !== 'string' ||
+        (input.practiceId !== undefined && typeof input.practiceId !== 'string')) {
+      throw new PracticeError('请提供题面和英文答案。', 400);
+    }
+    if (!input.prompt.trim() || !input.answer.trim()) throw new PracticeError('题面和英文答案都需要填写。', 400);
+    if (input.prompt.length > MAX_PROMPT_LENGTH || input.answer.length > MAX_ANSWER_LENGTH) {
+      throw new PracticeError('题面或答案太长。', 400);
+    }
+    const id = input.practiceId ?? `${new Date().toISOString().slice(0, 10).replaceAll('-', '')}-${randomUUID().replaceAll('-', '').slice(0, 12)}`;
+    const newQuestion = input.practiceId === undefined;
+    const parent = newQuestion ? join(this.root, id) : await this.questionFolder(id);
+    if (newQuestion) await mkdir(parent);
+    let temp: string | undefined;
+    let saved = false;
+    try {
+      const previous = (await this.attempts(parent)).at(-1);
+      const next = Number(previous ?? 0) + 1;
+      if (next > 999_999) throw new PracticeError('这道题的作答轮数已达到上限。', 409);
+      const attemptId = String(next).padStart(6, '0');
+      temp = await mkdtemp(join(parent, '.saving-'));
+      await writeFile(join(temp, 'prompt.md'), input.prompt, { flag: 'wx' });
+      await writeFile(join(temp, 'answer.txt'), input.answer, { flag: 'wx' });
+      await rename(temp, join(parent, attemptId));
+      saved = true;
+      return await this.detail(id, attemptId);
+    } finally {
+      if (!saved) {
+        if (temp) {
+          await Promise.allSettled(['prompt.md', 'answer.txt'].map((name) => unlink(join(temp!, name))));
+          await rmdir(temp).catch(() => undefined);
+        }
+        if (newQuestion) await rmdir(parent).catch(() => undefined);
+      }
+    }
+  }
+
+  async review(id: string, attemptId: string): Promise<ReviewState> {
+    const folder = await this.attemptFolder(id, attemptId);
+    try {
+      return parseReview(await readText(join(folder, 'review.json'), maxReviewBytes));
+    } catch (error) {
+      if (missing(error)) return { state: 'pending' };
+      return { state: 'invalid', message: '无法读取 review.json。请检查文件大小、权限和 UTF-8 编码。' };
+    }
+  }
+}
