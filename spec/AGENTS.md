@@ -20,7 +20,7 @@
 - `summary` 可以简述主要问题；`questions` 是需要学习者回答的问题，每项是一条字符串。
   `blocked` 时必须说明缺什么，不附分数和批注；例如无法判断切题、但还能检查语言时，用 `partial`。
 - 每条批注有唯一的 `id`、分类 `kind`、判断 `judgment` 和中文 `note`。
-  判断分为 `error`（明确错误）、`suggestion`（可选改进）、`uncertain`（待确认）、`strength`（亮点）。
+  判断分为 `error`（明确错误）、`suggestion`（优化建议）、`uncertain`（待确认项）、`strength`（可取之处）。
 - `anchors` 可省略，也可以关联多处。每处有该批注内唯一的 `id`、`file`（`prompt.md` 或 `answer.txt`）和 `quote`。
   题面引用预览可见的连续文字，不要复制 Markdown 标记、链接地址或列表符号。作答引用逐字保留英文原稿。
   有重复就加包含引文的唯一 `context`。尽量用同一句或同一段的引文，保持实际空格和标点。

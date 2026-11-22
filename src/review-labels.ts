@@ -1,7 +1,7 @@
 import type { AnnotationKind, Judgment, Review } from '../shared/practice.ts';
 
 export const judgmentLabel: Record<Judgment, string> = {
-  error: '需要改', suggestion: '可选优化', uncertain: '待确认', strength: '亮点',
+  error: '明确错误', suggestion: '优化建议', uncertain: '待确认项', strength: '可取之处',
 };
 export const kindLabel: Record<AnnotationKind, string> = {
   grammar: '语法', spelling: '拼写', punctuation: '标点', wording: '用词', style: '表达',
