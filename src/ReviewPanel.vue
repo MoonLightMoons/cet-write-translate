@@ -14,8 +14,26 @@ const grid = ref<HTMLElement>();
 const popover = ref<HTMLElement>();
 const reference = shallowRef<HTMLElement>();
 const activeOption = ref(0);
+type Point = { x: number; y: number };
+const anchoredPosition = shallowRef<Point & { visible: boolean }>();
+const manualPosition = shallowRef<Point & { width: number }>();
+const isManual = computed(() => Boolean(manualPosition.value));
+const floating = computed(() => Boolean(reference.value) || isManual.value);
+const dragging = ref(false);
+let drag: { pointer: number; start: Point; origin: Point; width: number } | undefined;
 let trigger: HTMLElement | undefined;
 let seekTarget = false;
+
+const detailStyle = computed(() => {
+  const manual = manualPosition.value;
+  const position = manual ?? (reference.value ? anchoredPosition.value : undefined);
+  if (!position) return;
+  return {
+    left: `${position.x}px`, top: `${position.y}px`,
+    width: manual ? `min(${manual.width}px, calc(100% - 24px))` : undefined,
+    visibility: manual || anchoredPosition.value?.visible ? 'visible' : 'hidden',
+  } as const;
+});
 
 const resolved = computed(() => {
   const prompt = document.createElement('div');
@@ -64,6 +82,8 @@ const answerPieces = computed(() => {
 });
 
 watch(() => props.selectedId, (id) => {
+  endDrag();
+  manualPosition.value = undefined;
   activeOption.value = 0;
   seekTarget = Boolean(id);
   const active = document.activeElement;
@@ -115,20 +135,15 @@ watchPostEffect(() => {
       if (rect.top < 46 || rect.bottom > window.innerHeight - 40) {
         target.scrollIntoView({ block: 'center', inline: 'nearest' });
       }
-    } else {
+    } else if (!isManual.value) {
       void nextTick(() => popover.value?.scrollIntoView({ block: 'nearest' }));
     }
   }
 });
 
-watch([reference, popover], ([anchor, panel], _old, onCleanup) => {
-  if (!panel) return;
-  if (!anchor) {
-    panel.style.removeProperty('left');
-    panel.style.removeProperty('top');
-    panel.style.removeProperty('visibility');
-    return;
-  }
+watch([reference, popover, isManual], ([anchor, panel, manual], _old, onCleanup) => {
+  anchoredPosition.value = undefined;
+  if (!anchor || !panel || manual) return;
   let current = true;
   const cleanup = autoUpdate(anchor, panel, () => {
     void computePosition(anchor, panel, {
@@ -136,14 +151,86 @@ watch([reference, popover], ([anchor, panel], _old, onCleanup) => {
       placement: 'bottom-start',
       middleware: [inline(), offset(8), flip({ padding: 12 }), shift({ padding: 12 }), hide()],
     }).then(({ x, y, middlewareData }) => {
-      if (!current) return;
-      panel.style.left = `${x}px`;
-      panel.style.top = `${y}px`;
-      panel.style.visibility = middlewareData.hide?.referenceHidden ? 'hidden' : 'visible';
+      if (current) anchoredPosition.value = { x, y, visible: !middlewareData.hide?.referenceHidden };
     });
   });
   onCleanup(() => { current = false; cleanup(); });
 }, { flush: 'post' });
+
+function withinViewport(point: Point, panel: HTMLElement): Point {
+  const { clientWidth, clientHeight } = document.documentElement;
+  const { width, height } = panel.getBoundingClientRect();
+  return {
+    x: Math.max(12, Math.min(point.x, clientWidth - width - 12)),
+    y: Math.max(12, Math.min(point.y, clientHeight - height - 12)),
+  };
+}
+
+watch([isManual, popover], ([manual, panel], _old, onCleanup) => {
+  if (!manual || !panel) return;
+  const constrain = () => {
+    const position = manualPosition.value;
+    if (!position) return;
+    const next = withinViewport(position, panel);
+    if (next.x !== position.x || next.y !== position.y) manualPosition.value = { ...next, width: position.width };
+  };
+  constrain();
+  const observer = new ResizeObserver(constrain);
+  observer.observe(panel);
+  window.addEventListener('resize', constrain);
+  onCleanup(() => {
+    observer.disconnect();
+    window.removeEventListener('resize', constrain);
+  });
+}, { flush: 'post' });
+
+function startDrag(event: PointerEvent) {
+  if (!event.isPrimary || event.button !== 0 || drag || !grid.value || !popover.value) return;
+  const { x, y, width } = popover.value.getBoundingClientRect();
+  drag = { pointer: event.pointerId, start: { x: event.clientX, y: event.clientY }, origin: { x, y }, width };
+  // The grid stays mounted even when the card moves from the sidebar to the page overlay.
+  grid.value.setPointerCapture(event.pointerId);
+  event.preventDefault();
+}
+
+function moveDetail(event: PointerEvent) {
+  if (!drag || drag.pointer !== event.pointerId || !popover.value) return;
+  const dx = event.clientX - drag.start.x;
+  const dy = event.clientY - drag.start.y;
+  if (!dragging.value && Math.abs(dx) + Math.abs(dy) < 4) return;
+  dragging.value = true;
+  const position = withinViewport({ x: drag.origin.x + dx, y: drag.origin.y + dy }, popover.value);
+  manualPosition.value = { ...position, width: drag.width };
+}
+
+function endDrag(event?: PointerEvent) {
+  if (!drag || (event && event.pointerId !== drag.pointer)) return;
+  const { pointer } = drag;
+  drag = undefined;
+  dragging.value = false;
+  if (grid.value?.hasPointerCapture(pointer)) grid.value.releasePointerCapture(pointer);
+}
+
+function nudgeDetail(event: KeyboardEvent) {
+  const step = 24;
+  let dx = 0;
+  let dy = 0;
+  switch (event.key) {
+    case 'ArrowLeft': dx = -step; break;
+    case 'ArrowRight': dx = step; break;
+    case 'ArrowUp': dy = -step; break;
+    case 'ArrowDown': dy = step; break;
+    default: return;
+  }
+  const panel = popover.value;
+  if (!panel) return;
+  event.preventDefault();
+  const handle = event.currentTarget as HTMLElement;
+  const { x, y, width } = panel.getBoundingClientRect();
+  const position = withinViewport({ x: x + dx, y: y + dy }, panel);
+  manualPosition.value = { ...position, width };
+  void nextTick(() => handle.focus({ preventScroll: true }));
+}
 
 function closeDetail() {
   emit('close');
@@ -177,7 +264,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
     <ul><li v-for="(question, index) in review.questions" :key="index">{{ question }}</li></ul>
   </section>
 
-  <div ref="grid" class="editor-grid review-grid" @click="interact" @keydown="interact">
+  <div ref="grid" class="editor-grid review-grid" @click="interact" @keydown="interact"
+    @pointermove="moveDetail" @pointerup="endDrag" @pointercancel="endDrag" @lostpointercapture="endDrag">
     <section class="editor-pane" aria-labelledby="review-prompt-title">
       <div class="pane-head"><h2 id="review-prompt-title">题面</h2></div>
       <div class="reading-surface"><div class="markdown-content reviewed-prompt" v-html="resolved.prompt"></div></div>
@@ -194,12 +282,19 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
     </section>
   </div>
 
-  <Teleport v-if="detail" :to="reference ? 'body' : '#review-fallback'">
-  <aside ref="popover" class="annotation-detail" :class="{ 'is-anchored': reference }" tabindex="-1" aria-label="当前批注" aria-live="polite">
+  <Teleport v-if="detail" :to="floating ? 'body' : '#review-fallback'">
+  <aside ref="popover" class="annotation-detail" :class="{ 'is-floating': floating, 'is-dragging': dragging }"
+    :style="detailStyle" tabindex="-1" aria-label="当前批注" aria-live="polite">
     <div class="annotation-head">
-      <span class="judgment" :class="'tone-' + detail.annotation.judgment">
-        {{ judgmentLabel[detail.annotation.judgment] }} · {{ kindLabel[detail.annotation.kind] }}
-      </span>
+      <button class="detail-grip" type="button" title="拖动详情卡" aria-label="移动详情卡（方向键）"
+        @pointerdown="startDrag" @keydown="nudgeDetail">
+        <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round">
+          <path d="M3 5.5h10M3 10.5h10"/>
+        </svg>
+        <span class="judgment" :class="'tone-' + detail.annotation.judgment">
+          {{ judgmentLabel[detail.annotation.judgment] }} · {{ kindLabel[detail.annotation.kind] }}
+        </span>
+      </button>
       <button class="close-detail" type="button" aria-label="关闭批注" @click="closeDetail">×</button>
     </div>
     <p class="annotation-note">{{ detail.annotation.note }}</p>
