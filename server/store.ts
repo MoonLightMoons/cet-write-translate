@@ -4,11 +4,13 @@ import { copyFile, lstat, mkdir, mkdtemp, open, readdir, rename, rmdir, unlink, 
 import { join, resolve } from 'node:path';
 import MarkdownIt from 'markdown-it';
 import { MAX_ANSWER_LENGTH, MAX_PROMPT_LENGTH } from '../shared/practice.ts';
-import type { PracticeDetail, PracticeSummary, ReviewState, SavePractice } from '../shared/practice.ts';
+import type { PracticeDetail, PracticeSummary, ReviewReport, ReviewState, SavePractice } from '../shared/practice.ts';
 import { parseReview } from './review.ts';
 
 const questionPattern = /^\d{8}-[a-f0-9]{12}$/;
 const attemptPattern = /^\d{6}$/;
+const defaultReviewFile = 'review.json';
+const namedReviewPattern = /^review\.([\p{L}\p{N}][\p{L}\p{M}\p{N}_-]{0,63})\.json$/u;
 const markdown = new MarkdownIt({ html: false });
 const maxOriginalBytes = 160_000;
 const maxReviewBytes = 768_000;
@@ -182,12 +184,32 @@ export class PracticeStore {
   }
 
   async review(id: string, attemptId: string): Promise<ReviewState> {
+    return this.readReview(await this.attemptFolder(id, attemptId), defaultReviewFile);
+  }
+
+  async reviews(id: string, attemptId: string): Promise<ReviewReport[]> {
     const folder = await this.attemptFolder(id, attemptId);
+    const files = (await readdir(folder, { withFileTypes: true })).filter((entry) => entry.isFile())
+      .map(({ name }) => name).sort();
+    const reports: ReviewReport[] = [];
+    for (const file of files) {
+      const title = file === defaultReviewFile ? '默认批改' : namedReviewPattern.exec(file)?.[1];
+      if (!title) continue;
+      const state = await this.readReview(folder, file);
+      if (state.state === 'pending') continue;
+      const report = { file, title, ...state };
+      if (file === defaultReviewFile) reports.unshift(report);
+      else reports.push(report);
+    }
+    return reports;
+  }
+
+  private async readReview(folder: string, file: string): Promise<ReviewState> {
     try {
-      return parseReview(await readText(join(folder, 'review.json'), maxReviewBytes));
+      return parseReview(await readText(join(folder, file), maxReviewBytes), file);
     } catch (error) {
       if (missing(error)) return { state: 'pending' };
-      return { state: 'invalid', message: '无法读取 review.json。请检查文件大小、权限和 UTF-8 编码。' };
+      return { state: 'invalid', message: `无法读取 ${file}。请检查文件大小、权限和 UTF-8 编码。` };
     }
   }
 }

@@ -72,3 +72,5 @@ export type ReviewState =
   | { state: 'pending' }
   | { state: 'invalid'; message: string }
   | { state: 'ready'; review: Review };
+
+export type ReviewReport = { file: string; title: string } & Exclude<ReviewState, { state: 'pending' }>;

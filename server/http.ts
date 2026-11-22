@@ -94,6 +94,9 @@ export function makeHttpServer({ store, dist, openFolder, onError }: HttpOptions
         if (parts.length === 4 && parts[3] === 'review' && req.method === 'GET') {
           return sendJson(res, 200, await store.review(parts[1], parts[2]));
         }
+        if (parts.length === 4 && parts[3] === 'reviews' && req.method === 'GET') {
+          return sendJson(res, 200, await store.reviews(parts[1], parts[2]));
+        }
         if (parts.length === 4 && parts[3] === 'open' && req.method === 'POST') {
           req.resume();
           try {

@@ -51,6 +51,20 @@ test('review files can arrive independently and are validated for that attempt',
   assert.deepEqual(await store.review(...pointer), { state: 'ready', review: sample });
   const next = await store.save({ practiceId: first.id, prompt: first.attempt.prompt, answer: 'The book was published in 2019.' });
   assert.deepEqual(await store.review(first.id, next.attempt.id), { state: 'pending' });
+  assert.deepEqual(await store.reviews(first.id, next.attempt.id), []);
+
+  const named = { ...sample, summary: '另一份批改' };
+  await Promise.all([
+    writeFile(join(first.attempt.folder, 'review.语法专项.json'), JSON.stringify(named)),
+    writeFile(join(first.attempt.folder, 'review.broken.json'), '{'),
+    writeFile(join(first.attempt.folder, 'review.temp.json.part'), JSON.stringify(sample)),
+    writeFile(join(first.attempt.folder, 'unrelated.json'), JSON.stringify(sample)),
+  ]);
+  assert.deepEqual(await store.reviews(...pointer), [
+    { file: 'review.json', title: '默认批改', state: 'ready', review: sample },
+    { file: 'review.broken.json', title: 'broken', state: 'invalid', message: 'review.broken.json 的 JSON 格式有误。' },
+    { file: 'review.语法专项.json', title: '语法专项', state: 'ready', review: named },
+  ]);
 });
 
 test('HTTP cannot save from another origin or read arbitrary disk paths', async (t) => {
@@ -76,6 +90,7 @@ test('HTTP cannot save from another origin or read arbitrary disk paths', async 
   const practice = await created.json();
   const saved = endpoint + '/' + practice.id + '/' + practice.attempt.id;
   assert.equal((await fetch(saved)).status, 200);
+  assert.deepEqual(await (await fetch(saved + '/reviews')).json(), []);
   assert.equal((await fetch(saved + '/answer.txt')).status, 404);
   assert.equal((await fetch(url + '/AGENTS.md')).status, 404);
   assert.equal((await post(saved + '/open', url, '{}')).status, 200);
