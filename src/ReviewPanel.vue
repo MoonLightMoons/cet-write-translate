@@ -1,24 +1,16 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watchPostEffect } from 'vue';
-import type { AnnotationKind, Judgment, Review } from '../shared/practice.ts';
+import type { Review } from '../shared/practice.ts';
 import { locate, markPieces, normalizeLines, previewOption } from './annotations.ts';
 import type { Located, MarkRange } from './annotations.ts';
 import { renderPrompt } from './markdown.ts';
 import { paintPrompt, projectPrompt } from './prompt-marks.ts';
+import { judgmentLabel, kindLabel, reviewStatus } from './review-labels.ts';
 
-const props = defineProps<{ prompt: string; answer: string; review: Review }>();
-const selected = ref('');
+const props = defineProps<{ prompt: string; answer: string; review: Review; selectedId: string }>();
+const emit = defineEmits<{ select: [id: string]; close: [] }>();
 const grid = ref<HTMLElement>();
 let trigger: HTMLElement | undefined;
-const judgmentLabel: Record<Judgment, string> = {
-  error: '需要改', suggestion: '可选优化', uncertain: '待确认', strength: '亮点',
-};
-const kindLabel: Record<AnnotationKind, string> = {
-  grammar: '语法', spelling: '拼写', punctuation: '标点', wording: '用词', style: '表达',
-  structure: '结构', content: '内容', task: '题目要求', mistranslation: '误译',
-  omission: '漏译', addition: '增译', other: '其他',
-};
-const statuses = { complete: '批改完成', partial: '部分完成', blocked: '待补充' };
 
 const resolved = computed(() => {
   const prompt = document.createElement('div');
@@ -47,7 +39,7 @@ const resolved = computed(() => {
 });
 
 const detail = computed(() => {
-  const annotation = props.review.annotations.find(({ id }) => id === selected.value);
+  const annotation = props.review.annotations.find(({ id }) => id === props.selectedId);
   if (!annotation) return null;
   const targets = resolved.value.locations.get(annotation.id) ?? new Map<string, Located>();
   const missed = (annotation.anchors?.length ?? 0) - targets.size;
@@ -60,12 +52,9 @@ const detail = computed(() => {
   };
 });
 
-const allUnlocated = computed(() => props.review.annotations.length > 0 &&
-  [...resolved.value.locations.values()].every((map) => !map.size));
-
 function choose(id: string, element?: HTMLElement) {
-  selected.value = id;
   trigger = element;
+  emit('select', id);
 }
 
 function interact(event: MouseEvent | KeyboardEvent) {
@@ -75,7 +64,7 @@ function interact(event: MouseEvent | KeyboardEvent) {
   const ids = mark.dataset.annotationIds?.split(' ');
   if (!ids?.length) return;
   event.preventDefault();
-  const current = ids.indexOf(selected.value);
+  const current = ids.indexOf(props.selectedId);
   choose(ids[(current + 1) % ids.length], mark);
 }
 
@@ -83,14 +72,14 @@ watchPostEffect(() => {
   // Updating the rendered Markdown replaces its mark nodes.
   void resolved.value;
   for (const mark of grid.value?.querySelectorAll<HTMLElement>('[data-annotation-ids]') ?? []) {
-    const pressed = mark.dataset.annotationIds?.split(' ').includes(selected.value) ?? false;
+    const pressed = mark.dataset.annotationIds?.split(' ').includes(props.selectedId) ?? false;
     mark.classList.toggle('is-selected', pressed);
     mark.setAttribute('aria-pressed', String(pressed));
   }
 });
 
 function closeDetail() {
-  selected.value = '';
+  emit('close');
   trigger?.focus({ preventScroll: true });
   trigger = undefined;
 }
@@ -106,7 +95,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
 <template>
   <div class="report-summary">
     <div>
-      <p class="review-kicker">{{ statuses[review.status] }}<template v-if="review.level"> · {{ review.level }}</template></p>
+      <p class="review-kicker">{{ reviewStatus[review.status] }}<template v-if="review.level"> · {{ review.level }}</template></p>
       <p v-if="review.summary" class="review-summary-text">{{ review.summary }}</p>
       <p v-else-if="review.status === 'complete' && !review.annotations.length" class="review-summary-text">未发现明显问题。</p>
     </div>
@@ -129,28 +118,12 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
     <section class="editor-pane" aria-labelledby="review-answer-title">
       <div class="pane-head">
         <h2 id="review-answer-title">我的英文原稿</h2>
-        <div v-if="review.annotations.length" class="review-legend" aria-label="批注颜色">
-          <span class="tone-error">需要改</span><span class="tone-suggestion">可选优化</span>
-        </div>
       </div>
       <div class="reading-surface english-text" lang="en"><template v-for="(piece, index) in resolved.answer" :key="index"><mark
           v-if="piece.ids.length" class="inline-mark" :class="'tone-' + piece.judgment" :data-annotation-ids="piece.ids.join(' ')"
           role="button" tabindex="0" :aria-label="'查看批注：' + piece.text">{{ piece.text }}</mark><template v-else>{{ piece.text }}</template></template></div>
     </section>
   </div>
-
-  <details v-if="review.annotations.length" class="annotation-list" :open="allUnlocated || undefined">
-    <summary>查看全部批注（{{ review.annotations.length }}）</summary>
-    <ul>
-      <li v-for="annotation in review.annotations" :key="annotation.id">
-        <button type="button" class="annotation-list-button" :aria-pressed="selected === annotation.id"
-          @click="choose(annotation.id, $event.currentTarget as HTMLElement)">
-          <span class="judgment" :class="'tone-' + annotation.judgment">{{ judgmentLabel[annotation.judgment] }} · {{ kindLabel[annotation.kind] }}</span>
-          <span>{{ annotation.note }}</span>
-        </button>
-      </li>
-    </ul>
-  </details>
 
   <aside v-if="detail" class="annotation-detail" aria-label="当前批注" aria-live="polite">
     <div class="annotation-head">

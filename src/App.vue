@@ -5,6 +5,7 @@ import type { PracticeDetail, PracticeSummary, ReviewState } from '../shared/pra
 import { api } from './api.ts';
 import { renderPrompt } from './markdown.ts';
 import ReviewPanel from './ReviewPanel.vue';
+import ReviewSidebar from './ReviewSidebar.vue';
 
 const narrow = () => window.matchMedia('(max-width: 740px)').matches;
 const sidebar = ref(!narrow());
@@ -18,6 +19,7 @@ const error = ref('');
 const reviewState = shallowRef<ReviewState>({ state: 'pending' });
 const reviewUnavailable = ref(false);
 const showingReview = ref(false);
+const selectedReviewId = ref('');
 let fetchingReview: PracticeDetail | undefined;
 let reviewTimer: number | undefined;
 const promptInput = ref<HTMLTextAreaElement>();
@@ -57,6 +59,19 @@ function resetReview() {
   reviewState.value = { state: 'pending' };
   reviewUnavailable.value = false;
   showingReview.value = false;
+  selectedReviewId.value = '';
+}
+
+function toggleReview() {
+  if (!review.value || busy.value) return;
+  showingReview.value = !showingReview.value;
+  selectedReviewId.value = '';
+}
+
+function selectReview(id: string) {
+  if (!review.value || busy.value) return;
+  showingReview.value = true;
+  selectedReviewId.value = id;
 }
 
 async function refreshReview() {
@@ -68,7 +83,12 @@ async function refreshReview() {
     if (current.value !== detail) return;
     reviewUnavailable.value = false;
     if (JSON.stringify(next) !== JSON.stringify(reviewState.value)) reviewState.value = next;
-    if (next.state !== 'ready') showingReview.value = false;
+    if (next.state !== 'ready') {
+      showingReview.value = false;
+      selectedReviewId.value = '';
+    } else if (!next.review.annotations.some(({ id }) => id === selectedReviewId.value)) {
+      selectedReviewId.value = '';
+    }
   } catch {
     if (current.value === detail) reviewUnavailable.value = true;
   } finally {
@@ -207,18 +227,18 @@ onUnmounted(() => {
           </select>
           <button v-if="current" class="control" type="button" :disabled="busy"
             :title="current.attempt.folder" @click="openFolder">打开文件夹</button>
-          <button v-if="review" class="control" type="button" :disabled="busy" @click="showingReview = !showingReview">
-            {{ showingReview ? '返回作答' : '查看批改' }}
-          </button>
           <button v-if="!showingReview" class="control primary" type="button" :disabled="!canSave" @click="save">保存本次练习</button>
         </div>
       </header>
 
       <p v-if="error" class="message error" role="alert">{{ error }}</p>
-      <p v-if="reviewState.state === 'invalid'" class="message error" role="status">{{ reviewState.message }}</p>
-      <ReviewPanel v-if="showingReview && current && review" :key="current.id + '/' + current.attempt.id"
-        :prompt="current.attempt.prompt" :answer="current.attempt.answer" :review="review" />
-      <div v-else class="editor-grid">
+      <div class="work-layout-container">
+        <div class="work-layout" :class="{ 'has-review-sidebar': current }">
+          <div class="editor-region">
+            <ReviewPanel v-if="showingReview && current && review" :key="current.id + '/' + current.attempt.id"
+              :prompt="current.attempt.prompt" :answer="current.attempt.answer" :review="review"
+              :selected-id="selectedReviewId" @select="selectReview" @close="selectedReviewId = ''" />
+            <div v-else class="editor-grid">
         <section class="editor-pane" aria-labelledby="prompt-title">
           <div class="pane-head">
             <h2 id="prompt-title">题面</h2>
@@ -243,12 +263,16 @@ onUnmounted(() => {
           <textarea v-model="answer" class="text-input answer-input" aria-labelledby="answer-title"
             :maxlength="MAX_ANSWER_LENGTH" :disabled="busy" spellcheck="false" placeholder="在这里写下你的作答。"></textarea>
         </section>
+            </div>
+            <footer class="workspace-foot">
+              <span role="status">{{ busy ? '处理中…' : dirty ? '有未保存的编辑' : current ? `已保存 · ${round(current.attempt.id)}` : '写完后保存本次练习' }}</span>
+            </footer>
+          </div>
+          <ReviewSidebar v-if="current" :key="current.id + '/' + current.attempt.id" :state="reviewState"
+            :unavailable="reviewUnavailable" :active="showingReview" :selected-id="selectedReviewId" :busy="busy"
+            @toggle="toggleReview" @select="selectReview" />
+        </div>
       </div>
-      <footer class="workspace-foot">
-        <span role="status">{{ busy ? '处理中…' : dirty ? '有未保存的编辑' : current ? `已保存 · ${round(current.attempt.id)}` : '写完后保存本次练习' }}</span>
-        <span v-if="reviewUnavailable" role="status">暂时无法检查批改文件</span>
-        <span v-else-if="current && reviewState.state === 'pending'">等待 Agent 批改</span>
-      </footer>
     </main>
   </div>
 </template>
