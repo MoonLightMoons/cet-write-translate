@@ -1,0 +1,113 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "CET Write & Translate review",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "status", "annotations"],
+  "properties": {
+    "version": { "const": 1 },
+    "status": { "enum": ["complete", "partial", "blocked"] },
+    "task": { "enum": ["essay", "translation"] },
+    "level": { "enum": ["CET-4", "CET-6"] },
+    "summary": { "type": "string", "minLength": 1, "maxLength": 2000 },
+    "score": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "out_of", "note"],
+      "properties": {
+        "value": { "type": "number", "minimum": 0, "maximum": 1000 },
+        "out_of": { "type": "number", "exclusiveMinimum": 0, "maximum": 1000 },
+        "note": { "type": "string", "minLength": 1, "maxLength": 1000 }
+      }
+    },
+    "annotations": {
+      "type": "array",
+      "maxItems": 150,
+      "items": { "$ref": "#/definitions/annotation" }
+    },
+    "questions": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 15,
+      "items": { "type": "string", "minLength": 1, "maxLength": 500 }
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "status": { "const": "blocked" } } },
+      "then": {
+        "required": ["questions"],
+        "properties": {
+          "questions": true,
+          "annotations": { "type": "array", "maxItems": 0 },
+          "score": false
+        }
+      }
+    }
+  ],
+  "definitions": {
+    "id": { "type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}$" },
+    "annotation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "judgment", "note"],
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "kind": {
+          "enum": ["grammar", "spelling", "punctuation", "wording", "style", "structure", "content", "task", "mistranslation", "omission", "addition", "other"]
+        },
+        "judgment": { "enum": ["error", "suggestion", "uncertain", "strength"] },
+        "note": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "anchors": {
+          "type": "array",
+          "maxItems": 12,
+          "items": { "$ref": "#/definitions/anchor" }
+        },
+        "options": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 5,
+          "items": { "$ref": "#/definitions/option" }
+        }
+      }
+    },
+    "anchor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "file", "quote"],
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "file": { "enum": ["prompt.md", "answer.txt"] },
+        "quote": { "type": "string", "minLength": 1, "maxLength": 6000 },
+        "context": { "type": "string", "minLength": 1, "maxLength": 12000 }
+      }
+    },
+    "option": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["edits"],
+      "properties": {
+        "label": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "edits": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 12,
+          "items": { "$ref": "#/definitions/edit" }
+        }
+      }
+    },
+    "edit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "anchor"],
+      "properties": {
+        "op": { "enum": ["replace", "delete", "insert_before", "insert_after"] },
+        "anchor": { "$ref": "#/definitions/id" },
+        "text": { "type": "string", "minLength": 1, "maxLength": 12000 }
+      },
+      "if": { "properties": { "op": { "const": "delete" } } },
+      "then": { "properties": { "text": false } },
+      "else": { "required": ["text"] }
+    }
+  }
+}
