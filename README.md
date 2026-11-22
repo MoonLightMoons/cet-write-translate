@@ -29,6 +29,8 @@ practice/
       review.json   # 由 Agent 创建
 ```
 
-启用新轮次时，应用会另存题面和答案，不会覆盖旧文件。Agent 按 [批改约定](spec/AGENTS.md) 只写当前轮次的 `review.json`，使用 [JSON Schema](spec/review.schema.json) 约定的字段。
+Agent 按 [批改约定](spec/AGENTS.md) 只写当前轮次的 `review.json`，使用 [JSON Schema](spec/review.schema.json) 约定的字段。文件写好后，页面会出现「查看批改」。点下划线可看原因和改法；全文或无法定位的批注在「查看全部批注」里。
+
+想采纳建议时，点「返回作答」，手动修改后再保存。应用会另存题面和答案，不会覆盖旧轮次。练习室不调用模型；可使用你自己配置的本地 Agent。
 
 默认数据目录为仓库下的 `practice/`，不纳入 Git。可以通过环境变量 `CET_DATA_DIR` 指定其他目录，用 `CET_PORT` 更改端口。服务只在本机回环地址上监听。

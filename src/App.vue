@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue';
 import { MAX_ANSWER_LENGTH, MAX_PROMPT_LENGTH } from '../shared/practice.ts';
-import type { PracticeDetail, PracticeSummary } from '../shared/practice.ts';
+import type { PracticeDetail, PracticeSummary, ReviewState } from '../shared/practice.ts';
 import { api } from './api.ts';
 import { renderPrompt } from './markdown.ts';
+import ReviewPanel from './ReviewPanel.vue';
 
 const narrow = () => window.matchMedia('(max-width: 740px)').matches;
 const sidebar = ref(!narrow());
@@ -14,6 +15,11 @@ const answer = ref('');
 const promptMode = ref<'edit' | 'preview'>('edit');
 const busy = ref(false);
 const error = ref('');
+const reviewState = shallowRef<ReviewState>({ state: 'pending' });
+const reviewUnavailable = ref(false);
+const showingReview = ref(false);
+let fetchingReview: PracticeDetail | undefined;
+let reviewTimer: number | undefined;
 const promptInput = ref<HTMLTextAreaElement>();
 const dirty = computed(() => current.value
   ? prompt.value !== current.value.attempt.prompt || answer.value !== current.value.attempt.answer
@@ -24,6 +30,7 @@ const preview = computed(() => renderPrompt(prompt.value));
 const words = computed(() => answer.value.match(/[\p{Script=Latin}\p{N}]+(?:['’\u2010-][\p{Script=Latin}\p{N}]+)*/gu)?.length ?? 0);
 const round = (id: string) => `第 ${Number(id)} 轮`;
 const describe = (value: unknown) => value instanceof Error ? value.message : '无法访问本地练习室。';
+const review = computed(() => reviewState.value.state === 'ready' ? reviewState.value.review : null);
 
 async function refreshList() {
   practices.value = await api.list();
@@ -42,6 +49,35 @@ function setPractice(detail: PracticeDetail) {
   prompt.value = detail.attempt.prompt;
   answer.value = detail.attempt.answer;
   promptMode.value = 'preview';
+  resetReview();
+  void refreshReview();
+}
+
+function resetReview() {
+  reviewState.value = { state: 'pending' };
+  reviewUnavailable.value = false;
+  showingReview.value = false;
+}
+
+async function refreshReview() {
+  const detail = current.value;
+  if (!detail || fetchingReview === detail) return;
+  fetchingReview = detail;
+  try {
+    const next = await api.review(detail.id, detail.attempt.id);
+    if (current.value !== detail) return;
+    reviewUnavailable.value = false;
+    if (JSON.stringify(next) !== JSON.stringify(reviewState.value)) reviewState.value = next;
+    if (next.state !== 'ready') showingReview.value = false;
+  } catch {
+    if (current.value === detail) reviewUnavailable.value = true;
+  } finally {
+    if (fetchingReview === detail) fetchingReview = undefined;
+  }
+}
+
+function checkVisible() {
+  if (!document.hidden) void refreshReview();
 }
 
 async function newPractice() {
@@ -50,6 +86,7 @@ async function newPractice() {
   prompt.value = '';
   answer.value = '';
   promptMode.value = 'edit';
+  resetReview();
   error.value = '';
   if (narrow()) sidebar.value = false;
   await nextTick();
@@ -108,9 +145,17 @@ async function openFolder() {
 
 onMounted(() => {
   window.addEventListener('beforeunload', beforeUnload);
+  document.addEventListener('visibilitychange', checkVisible);
+  window.addEventListener('focus', checkVisible);
+  reviewTimer = window.setInterval(checkVisible, 2500);
   void refreshList().catch((value: unknown) => { error.value = describe(value); });
 });
-onUnmounted(() => window.removeEventListener('beforeunload', beforeUnload));
+onUnmounted(() => {
+  window.removeEventListener('beforeunload', beforeUnload);
+  document.removeEventListener('visibilitychange', checkVisible);
+  window.removeEventListener('focus', checkVisible);
+  window.clearInterval(reviewTimer);
+});
 </script>
 
 <template>
@@ -162,12 +207,18 @@ onUnmounted(() => window.removeEventListener('beforeunload', beforeUnload));
           </select>
           <button v-if="current" class="control" type="button" :disabled="busy"
             :title="current.attempt.folder" @click="openFolder">打开文件夹</button>
-          <button class="control primary" type="button" :disabled="!canSave" @click="save">保存本次练习</button>
+          <button v-if="review" class="control" type="button" :disabled="busy" @click="showingReview = !showingReview">
+            {{ showingReview ? '返回作答' : '查看批改' }}
+          </button>
+          <button v-if="!showingReview" class="control primary" type="button" :disabled="!canSave" @click="save">保存本次练习</button>
         </div>
       </header>
 
       <p v-if="error" class="message error" role="alert">{{ error }}</p>
-      <div class="editor-grid">
+      <p v-if="reviewState.state === 'invalid'" class="message error" role="status">{{ reviewState.message }}</p>
+      <ReviewPanel v-if="showingReview && current && review" :key="current.id + '/' + current.attempt.id"
+        :prompt="current.attempt.prompt" :answer="current.attempt.answer" :review="review" />
+      <div v-else class="editor-grid">
         <section class="editor-pane" aria-labelledby="prompt-title">
           <div class="pane-head">
             <h2 id="prompt-title">题面</h2>
@@ -195,6 +246,8 @@ onUnmounted(() => window.removeEventListener('beforeunload', beforeUnload));
       </div>
       <footer class="workspace-foot">
         <span role="status">{{ busy ? '处理中…' : dirty ? '有未保存的编辑' : current ? `已保存 · ${round(current.attempt.id)}` : '写完后保存本次练习' }}</span>
+        <span v-if="reviewUnavailable" role="status">暂时无法检查批改文件</span>
+        <span v-else-if="current && reviewState.state === 'pending'">等待 Agent 批改</span>
       </footer>
     </main>
   </div>

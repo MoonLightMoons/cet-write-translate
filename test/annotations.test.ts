@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { locate, markPieces, normalizeLines, previewOption } from '../src/annotations.ts';
+import type { Located } from '../src/annotations.ts';
+
+test('a repeated quote must have unique context and an exact match', () => {
+  const file = 'answer.txt';
+  const text = normalizeLines('I go there.\r\nShe go home.');
+  assert.equal(locate(text, { id: 'a', file, quote: 'go' }), null);
+  assert.equal(locate(text, { id: 'a', file, quote: 'go', context: 'She go HOME.' }), null);
+  assert.equal(locate('go go', { id: 'a', file, quote: 'go', context: 'go go' }), null);
+  const located = locate(text, { id: 'a', file, quote: 'go', context: 'She go home.' });
+  assert.deepEqual(located, { file, start: 16, end: 18 });
+});
+
+test('overlapping annotations retain both IDs and preserve the original text', () => {
+  const text = 'She go home.';
+  const pieces = markPieces(text, [
+    { start: 4, end: 11, id: 'wording', judgment: 'suggestion' },
+    { start: 4, end: 6, id: 'grammar', judgment: 'error' },
+  ]);
+  assert.equal(pieces.map((piece) => piece.text).join(''), text);
+  assert.deepEqual(pieces.find((piece) => piece.text === 'go'), {
+    text: 'go', ids: ['grammar', 'wording'], judgment: 'error',
+  });
+});
+
+test('a preview combines one option against the original and preserves insertion spaces', () => {
+  const answer = 'This book was really published.';
+  const file = 'answer.txt';
+  const positions = new Map<string, Located>([
+    ['extra', locate(answer, { id: 'extra', file, quote: 'really ' })!],
+    ['verb', locate(answer, { id: 'verb', file, quote: 'published' })!],
+  ]);
+  const option = { edits: [
+    { op: 'insert_after', anchor: 'verb', text: ' in 2019' },
+    { op: 'delete', anchor: 'extra' },
+  ] } as const;
+  const preview = previewOption({ edits: [...option.edits] }, positions, answer);
+  assert.equal(preview?.[0].before.map((piece) => piece.text).join(''), answer);
+  assert.equal(preview?.[0].after.map((piece) => piece.text).join(''), 'This book was published in 2019.');
+  assert.equal(preview?.[0].after.find((piece) => piece.changed)?.text, ' in 2019');
+  assert.equal(previewOption({ edits: [...option.edits, { op: 'delete', anchor: 'missing' }] }, positions, answer), null);
+  assert.equal(previewOption({ edits: [{ op: 'replace', anchor: 'verb', text: 'printed' }, { op: 'delete', anchor: 'verb' }] }, positions, answer), null);
+  positions.set('source', { file: 'prompt.md', start: 0, end: 3 });
+  assert.equal(previewOption({ edits: [{ op: 'delete', anchor: 'source' }] }, positions, answer), null);
+});

@@ -1,0 +1,114 @@
+import type { Judgment, ReviewAnchor, ReviewOption } from '../shared/practice.ts';
+
+export interface Bounds { start: number; end: number }
+export interface Located extends Bounds { file: ReviewAnchor['file'] }
+export interface MarkRange extends Bounds { id: string; judgment: Judgment }
+export interface TextPiece {
+  text: string;
+  ids: string[];
+  judgment?: Judgment;
+}
+
+export const normalizeLines = (text: string) => text.replace(/\r\n?/g, '\n');
+
+function uniqueIndex(text: string, needle: string): number {
+  if (!needle.length) return -1;
+  const first = text.indexOf(needle);
+  return first >= 0 && text.indexOf(needle, first + 1) === -1 ? first : -1;
+}
+
+export function locate(text: string, anchor: ReviewAnchor): Located | null {
+  const quote = normalizeLines(anchor.quote);
+  const context = anchor.context ? normalizeLines(anchor.context) : '';
+  const origin = context ? uniqueIndex(text, context) : 0;
+  if (origin === -1) return null;
+  const offset = uniqueIndex(context || text, quote);
+  if (offset === -1) return null;
+  return { file: anchor.file, start: origin + offset, end: origin + offset + quote.length };
+}
+
+const priority: Record<Judgment, number> = { error: 0, suggestion: 1, uncertain: 2, strength: 3 };
+
+export function markPieces(text: string, ranges: MarkRange[]): TextPiece[] {
+  const edges = [...new Set([0, text.length, ...ranges.flatMap(({ start, end }) => [start, end])])].sort((a, b) => a - b);
+  const output: TextPiece[] = [];
+  for (let index = 1; index < edges.length; index++) {
+    const start = edges[index - 1];
+    const end = edges[index];
+    const matches = ranges.filter((range) => range.start <= start && range.end >= end)
+      .sort((a, b) => priority[a.judgment] - priority[b.judgment]);
+    const ids = [...new Set(matches.map(({ id }) => id))];
+    const previous = output.at(-1);
+    if (previous && previous.ids.join(' ') === ids.join(' ')) {
+      previous.text += text.slice(start, end);
+    } else {
+      output.push({ text: text.slice(start, end), ids, judgment: matches[0]?.judgment });
+    }
+  }
+  return output;
+}
+
+type Patch = Bounds & { text: string };
+export interface DiffPiece { text: string; changed?: true }
+export interface PreviewWindow { before: DiffPiece[]; after: DiffPiece[] }
+
+function patchWindows(text: string, patches: Patch[]): PreviewWindow[] {
+  const clusters: Patch[][] = [];
+  for (const patch of patches) {
+    const group = clusters.at(-1);
+    if (group && patch.start - group.at(-1)!.end <= 50 && !text.slice(group.at(-1)!.end, patch.start).includes('\n')) {
+      group.push(patch);
+    } else {
+      clusters.push([patch]);
+    }
+  }
+  return clusters.map((group) => {
+    const first = group[0].start;
+    const last = group.at(-1)!.end;
+    const lineStart = first === 0 ? 0 : text.lastIndexOf('\n', first - 1) + 1;
+    const newline = text.indexOf('\n', last);
+    const lineEnd = newline === -1 ? text.length : newline;
+    const start = Math.max(lineStart, first - 54);
+    const end = Math.min(lineEnd, last + 54);
+    const before: DiffPiece[] = [];
+    const after: DiffPiece[] = [];
+    const both = (value: string) => {
+      if (value) {
+        before.push({ text: value });
+        after.push({ text: value });
+      }
+    };
+    if (start > lineStart) both('…');
+    let cursor = start;
+    for (const patch of group) {
+      both(text.slice(cursor, patch.start));
+      if (patch.end > patch.start) before.push({ text: text.slice(patch.start, patch.end), changed: true });
+      if (patch.text) after.push({ text: patch.text, changed: true });
+      cursor = patch.end;
+    }
+    both(text.slice(cursor, end));
+    if (end < lineEnd) both('…');
+    return { before, after };
+  });
+}
+
+export function previewOption(
+  option: ReviewOption, locations: Map<string, Located>, answer: string,
+): PreviewWindow[] | null {
+  const patches: Patch[] = [];
+  for (const edit of option.edits) {
+    const anchor = locations.get(edit.anchor);
+    if (!anchor || anchor.file !== 'answer.txt') return null;
+    const { start, end } = anchor;
+    const text = normalizeLines(edit.text ?? '');
+    if (edit.op === 'insert_before') patches.push({ start, end: start, text });
+    else if (edit.op === 'insert_after') patches.push({ start: end, end, text });
+    else patches.push({ start, end, text: edit.op === 'delete' ? '' : text });
+  }
+  patches.sort((a, b) => a.start - b.start || a.end - b.end);
+  for (let index = 1; index < patches.length; index++) {
+    const previous = patches[index - 1];
+    if (patches[index].start < previous.end || patches[index].start === previous.start) return null;
+  }
+  return patchWindows(answer, patches);
+}
