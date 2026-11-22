@@ -29,7 +29,7 @@ practice/
       review.json   # 由 Agent 创建
 ```
 
-Agent 按 [批改约定](spec/AGENTS.md) 只写当前轮次的 `review.json`，使用 [JSON Schema](spec/review.schema.json) 约定的字段。文件写好后，页面会出现「查看批改」。点下划线可看原因和改法；全文或无法定位的批注在「查看全部批注」里。
+Agent 按 [批改约定](spec/AGENTS.md) 只写当前轮次的 `review.json`，使用 [JSON Schema](spec/review.schema.json) 约定的字段。文件写好后，右侧会出现「查看批改」和批注清单，可以按类型筛选。点原文下划线或清单中的批注，说明和改法会出现在对应片段旁边，当前改法要删掉的部分也会在英文原稿中加上删除线。无法定位的批注仍可从右栏查看。
 
 想采纳建议时，点「返回作答」，手动修改后再保存。应用会另存题面和答案，不会覆盖旧轮次。练习室不调用模型；可使用你自己配置的本地 Agent。
 

@@ -7,6 +7,8 @@ export interface TextPiece {
   text: string;
   ids: string[];
   judgment?: Judgment;
+  removed?: true;
+  changeTarget?: true;
 }
 
 export const normalizeLines = (text: string) => text.replace(/\r\n?/g, '\n');
@@ -29,8 +31,9 @@ export function locate(text: string, anchor: ReviewAnchor): Located | null {
 
 const priority: Record<Judgment, number> = { error: 0, suggestion: 1, uncertain: 2, strength: 3 };
 
-export function markPieces(text: string, ranges: MarkRange[]): TextPiece[] {
-  const edges = [...new Set([0, text.length, ...ranges.flatMap(({ start, end }) => [start, end])])].sort((a, b) => a - b);
+export function markPieces(text: string, ranges: MarkRange[], change?: Pick<OptionPreview, 'removed' | 'target'>): TextPiece[] {
+  const boundaries = change ? [...ranges, ...change.removed, change.target] : ranges;
+  const edges = [...new Set([0, text.length, ...boundaries.flatMap(({ start, end }) => [start, end])])].sort((a, b) => a - b);
   const output: TextPiece[] = [];
   for (let index = 1; index < edges.length; index++) {
     const start = edges[index - 1];
@@ -38,11 +41,17 @@ export function markPieces(text: string, ranges: MarkRange[]): TextPiece[] {
     const matches = ranges.filter((range) => range.start <= start && range.end >= end)
       .sort((a, b) => priority[a.judgment] - priority[b.judgment]);
     const ids = [...new Set(matches.map(({ id }) => id))];
+    const removed = change?.removed.some((range) => range.start <= start && range.end >= end) ? true : undefined;
+    const changeTarget = change && change.target.start <= start && change.target.end >= end ? true : undefined;
     const previous = output.at(-1);
-    if (previous && previous.ids.join(' ') === ids.join(' ')) {
+    if (previous && previous.ids.join(' ') === ids.join(' ') &&
+        previous.removed === removed && previous.changeTarget === changeTarget) {
       previous.text += text.slice(start, end);
     } else {
-      output.push({ text: text.slice(start, end), ids, judgment: matches[0]?.judgment });
+      output.push({
+        text: text.slice(start, end), ids, judgment: matches[0]?.judgment,
+        ...(removed && { removed }), ...(changeTarget && { changeTarget }),
+      });
     }
   }
   return output;
@@ -51,6 +60,7 @@ export function markPieces(text: string, ranges: MarkRange[]): TextPiece[] {
 type Patch = Bounds & { text: string };
 export interface DiffPiece { text: string; changed?: true }
 export interface PreviewWindow { before: DiffPiece[]; after: DiffPiece[] }
+export interface OptionPreview { windows: PreviewWindow[]; removed: Bounds[]; target: Bounds }
 
 function patchWindows(text: string, patches: Patch[]): PreviewWindow[] {
   const clusters: Patch[][] = [];
@@ -94,12 +104,14 @@ function patchWindows(text: string, patches: Patch[]): PreviewWindow[] {
 
 export function previewOption(
   option: ReviewOption, locations: Map<string, Located>, answer: string,
-): PreviewWindow[] | null {
+): OptionPreview | null {
   const patches: Patch[] = [];
+  let target: Bounds | undefined;
   for (const edit of option.edits) {
     const anchor = locations.get(edit.anchor);
     if (!anchor || anchor.file !== 'answer.txt') return null;
     const { start, end } = anchor;
+    target ??= { start, end };
     const text = normalizeLines(edit.text ?? '');
     if (edit.op === 'insert_before') patches.push({ start, end: start, text });
     else if (edit.op === 'insert_after') patches.push({ start: end, end, text });
@@ -110,5 +122,7 @@ export function previewOption(
     const previous = patches[index - 1];
     if (patches[index].start < previous.end || patches[index].start === previous.start) return null;
   }
-  return patchWindows(answer, patches);
+  if (!target) return null;
+  const removed = patches.filter(({ start, end }) => start < end).map(({ start, end }) => ({ start, end }));
+  return { windows: patchWindows(answer, patches), removed, target };
 }

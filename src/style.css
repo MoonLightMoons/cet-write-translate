@@ -206,6 +206,7 @@ button:focus-visible, select:focus-visible, a:focus-visible {
 }
 .inline-mark:hover, .inline-mark:focus-visible, .inline-mark.is-selected { background: var(--tint); }
 .inline-mark:focus-visible { outline: 2px solid var(--mark); outline-offset: 2px; }
+.original-removal { color: #862f2c; background: #f9e1dc; text-decoration: line-through 2px; }
 .annotation-list ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; list-style: none; padding: 0; margin: 8px 0 0; }
 .annotation-list-button {
   display: grid; justify-items: start; gap: 4px; text-align: left; width: 100%; min-width: 0;
@@ -216,16 +217,21 @@ button:focus-visible, select:focus-visible, a:focus-visible {
 .annotation-excerpt { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .judgment { display: inline-block; color: var(--mark); background: var(--tint); border-radius: 4px; padding: 2px 6px; font-size: .75rem; font-weight: 650; }
 .annotation-detail {
-  position: fixed; z-index: 5; right: 24px; bottom: 24px;
-  width: min(410px, calc(100vw - 34px)); max-height: min(52vh, 510px); overflow: auto;
-  border: 1px solid #cddbd0; border-radius: 11px; padding: 12px 14px 14px; background: #fffefa;
-  box-shadow: 0 9px 29px #1a352623; color: var(--ink); font-size: .85rem; overflow-wrap: anywhere;
+  margin-top: 9px; border: 1px solid #cddbd0; border-radius: 9px; padding: 11px 12px 12px;
+  background: #fffefa; color: var(--ink); font-size: .83rem; overflow-wrap: anywhere;
+}
+.annotation-detail.is-anchored {
+  position: fixed; z-index: 5; top: 0; left: 0; margin: 0; visibility: hidden;
+  width: min(390px, calc(100vw - 24px)); max-height: min(44dvh, 510px); overflow: auto;
+  box-shadow: 0 8px 25px #1a352628;
 }
 .annotation-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .close-detail { background: transparent; border: 0; border-radius: 5px; padding: 0 7px 2px; color: var(--muted); line-height: 1.15; font-size: 1.2rem; }
 .close-detail:hover { background: var(--light-green); }
 .annotation-note { margin: 8px 0 0; line-height: 1.65; white-space: pre-wrap; }
 .review-small { color: var(--muted); font-size: .78rem; margin: 7px 0 0; line-height: 1.55; }
+.edit-options { flex-wrap: wrap; margin-top: 9px; }
+.edit-options button { white-space: normal; overflow-wrap: anywhere; text-align: start; }
 .edit-option { margin-top: 10px; border-top: 1px solid #edf0e9; padding-top: 9px; }
 .edit-option h3 { font-size: .78rem; margin: 0 0 5px; }
 .edit-part + .edit-part { margin-top: 7px; }
@@ -254,5 +260,4 @@ button:focus-visible, select:focus-visible, a:focus-visible {
   .brand-meta { font-size: .63rem; }
   .prompt-input, .reading-surface { min-height: 160px; }
   .answer-input { min-height: 300px; }
-  .annotation-detail { width: calc(100vw - 28px); right: 14px; bottom: 14px; }
 }
