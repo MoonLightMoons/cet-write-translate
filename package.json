@@ -7,8 +7,10 @@
     "node": ">=22.18.0"
   },
   "scripts": {
+    "dev": "node server/main.ts --dev",
     "start": "node server/main.ts",
     "typecheck": "vue-tsc --noEmit",
+    "build": "npm run typecheck && vite build",
     "test": "node --test"
   },
   "dependencies": {
