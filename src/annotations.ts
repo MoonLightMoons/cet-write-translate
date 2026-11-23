@@ -119,7 +119,10 @@ function patchWindows(text: string, patches: Patch[]): PreviewWindow[] {
       cursor = patch.end;
     }
     both(text.slice(cursor, end));
-    if (end < lineEnd) both('…');
+    if (end < lineEnd) {
+      const endsWithStop = /[.!?。！？]$/.test(text.slice(cursor, end));
+      both(endsWithStop ? ' …' : '…');
+    }
     return { before, after };
   });
 }

@@ -84,3 +84,16 @@ test('preview windows snap long context to whole words and expose the suggested 
   assert.equal(before.endsWith('not only…'), true);
   assert.equal(preview.suggestion, 'By the end of May this year, more than thirty books had found new readers');
 });
+
+test('preview windows separate trailing ellipsis from sentence-ending punctuation', () => {
+  const answer = 'More than thirty books have found new readers through the exchange corner. The program not only reduced waste.';
+  const file = 'answer.txt';
+  const locations = new Map<string, Located>([
+    ['target', locate(answer, { id: 'target', file, quote: 'thirty books' })!],
+  ]);
+  const preview = previewOption({
+    edits: [{ op: 'replace', anchor: 'target', text: 'three hundred books' }],
+  }, locations, answer)!;
+  const before = preview.windows[0].before.map((piece) => piece.text).join('');
+  assert.equal(before.endsWith('corner. …'), true);
+});

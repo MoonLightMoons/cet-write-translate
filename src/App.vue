@@ -10,6 +10,7 @@ import { taskLabel } from './review-labels.ts';
 import PracticeTimer from './PracticeTimer.vue';
 import ReviewPanel from './ReviewPanel.vue';
 import ReviewSidebar from './ReviewSidebar.vue';
+import RoundSelect from './RoundSelect.vue';
 
 const drawerQuery = () => window.matchMedia('(max-width: 820px)');
 const isDrawerMode = ref(drawerQuery().matches);
@@ -268,12 +269,9 @@ async function load(id: string, attempt?: string) {
   }
 }
 
-function changeRound(event: Event) {
-  const select = event.target as HTMLSelectElement;
+function changeRound(next: string) {
   const detail = current.value;
   if (!detail) return;
-  const next = select.value;
-  select.value = detail.attempt.id;
   void load(detail.id, next);
 }
 
@@ -429,15 +427,8 @@ onUnmounted(() => {
         </div>
         <div class="toolbar">
           <PracticeTimer v-if="!activeReport" @finished="notify('30 分钟练习时间到')" />
-          <div v-if="current && current.attempts.length > 1" class="select-wrap">
-            <select aria-label="作答轮次" class="control control-select"
-              :value="current.attempt.id" :disabled="busy" @change="changeRound">
-              <option v-for="id in [...current.attempts].reverse()" :key="id" :value="id">{{ round(id) }}</option>
-            </select>
-            <svg class="select-chevron" viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M4.2 6.2 8 10l3.8-3.8"/>
-            </svg>
-          </div>
+          <RoundSelect v-if="current && current.attempts.length > 1" :attempts="current.attempts"
+            :model-value="current.attempt.id" :disabled="busy" @select="changeRound" />
           <button v-if="current" class="control" type="button" :disabled="busy"
             :title="'复制路径：' + current.attempt.folder" @click="copyFolderPath">复制路径</button>
           <button v-if="current" class="control" type="button" :disabled="busy"

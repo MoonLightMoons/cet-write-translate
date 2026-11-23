@@ -127,6 +127,7 @@ watch(() => props.selectedId, (id) => {
   manualPosition.value = undefined;
   activeOption.value = 0;
   seekTarget = Boolean(id);
+  if (props.hoveredId) emit('hover', '');
   const active = document.activeElement;
   if (active instanceof HTMLElement && active.dataset.reviewItem === id) {
     trigger = active;
@@ -248,7 +249,8 @@ watch([reference, popover, isManual], ([anchor, panel, manual], _old, onCleanup)
         inline(),
         offset(10),
         flip({ fallbackPlacements: ['top-start', 'right-start', 'left-start'], padding: 14 }),
-        shift({ padding: 14 }),
+        shift({ boundary: grid.value, padding: 8 }),
+        shift({ padding: 12 }),
         hide(),
       ],
     }).then(({ x, y, middlewareData }) => {
@@ -425,7 +427,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
 
   <Teleport v-if="detail" :to="floating ? 'body' : '#review-fallback'">
   <aside ref="popover" class="annotation-detail" :class="['tone-' + detail.annotation.judgment, { 'is-floating': floating, 'is-dragging': dragging }]"
-    :style="detailStyle" tabindex="-1" aria-label="当前批注" aria-live="polite">
+    :style="detailStyle" tabindex="-1" aria-label="当前批注" aria-live="polite" @pointerenter="emit('hover', '')">
     <div class="annotation-head">
       <button class="detail-grip" type="button" title="拖动详情卡（双击复位）" aria-label="移动详情卡（方向键）"
         @pointerdown="startDrag" @keydown="nudgeDetail" @dblclick="resetPosition">

@@ -67,7 +67,7 @@ function toggleSelect(id: string) {
               <path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7M13.5 2.5v2.7h-2.7"/>
             </svg>
           </button>
-          <button v-if="activeReport" type="button" class="text-button rail-action"
+          <button v-if="activeReport" type="button" class="text-button rail-action rail-return"
             :class="{ 'has-draft': dirty }" :disabled="busy" @click="emit('returnToAnswer')">
             <span v-if="dirty" class="draft-dot" aria-hidden="true"></span>
             {{ dirty ? '返回修改' : '返回作答' }}
