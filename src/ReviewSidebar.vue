@@ -9,8 +9,17 @@ const props = defineProps<{
   unavailable: boolean;
   selectedId: string;
   busy: boolean;
+  dirty: boolean;
+  checking: boolean;
+  folder: string;
 }>();
-const emit = defineEmits<{ selectReport: [file: string]; returnToAnswer: []; select: [id: string] }>();
+const emit = defineEmits<{
+  selectReport: [file: string];
+  returnToAnswer: [];
+  select: [id: string];
+  refresh: [];
+  copyFolder: [];
+}>();
 const filter = ref<Judgment | 'all'>('all');
 const compactListOpen = ref(false);
 const annotations = computed(() => props.activeReport?.review.annotations ?? []);
@@ -35,8 +44,20 @@ watch(() => props.selectedId, (id) => {
     <section class="rail-card" aria-labelledby="rail-title">
       <div class="rail-heading">
         <h2 id="rail-title">批改报告</h2>
-        <button v-if="activeReport" type="button" class="text-button rail-action" :disabled="busy"
-          @click="emit('returnToAnswer')">返回作答</button>
+        <div class="rail-heading-end">
+          <button type="button" class="icon-mini" :class="{ 'is-spinning': checking }"
+            :disabled="busy || checking" title="立即检查新的批改报告" aria-label="刷新批改报告"
+            @click="emit('refresh')">
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7M13.5 2.5v2.7h-2.7"/>
+            </svg>
+          </button>
+          <button v-if="activeReport" type="button" class="text-button rail-action"
+            :class="{ 'has-draft': dirty }" :disabled="busy" @click="emit('returnToAnswer')">
+            <span v-if="dirty" class="draft-dot" aria-hidden="true"></span>
+            {{ dirty ? '返回修改' : '返回作答' }}
+          </button>
+        </div>
       </div>
       <ul v-if="reports.length" class="questions review-reports">
         <li v-for="report in reports" :key="report.file">
@@ -55,7 +76,17 @@ watch(() => props.selectedId, (id) => {
         </li>
       </ul>
       <p v-if="unavailable" class="rail-note" role="status">暂时无法检查批改文件。</p>
-      <p v-else-if="!reports.length" class="rail-note" role="status">等待 Agent 批改</p>
+      <div v-else-if="!reports.length" class="waiting-review" role="status">
+        <p class="waiting-status"><span class="pulse-dot" aria-hidden="true"></span> 等待 Agent 批改</p>
+        <p class="rail-note">将本轮目录交给本地 Agent，批改完成后会自动出现。</p>
+        <button type="button" class="copy-path-card" :title="folder" @click="emit('copyFolder')">
+          <span class="copy-path-label">复制本轮目录路径</span>
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <rect x="5.5" y="5.5" width="7.5" height="8" rx="1.5"/>
+            <path d="M10.5 5.5V4A1.5 1.5 0 0 0 9 2.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5"/>
+          </svg>
+        </button>
+      </div>
     </section>
 
     <section v-if="activeReport && annotations.length" class="rail-card category-card" aria-labelledby="category-title">

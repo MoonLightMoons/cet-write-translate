@@ -3,8 +3,10 @@ import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } fr
 import { MAX_ANSWER_LENGTH, MAX_PROMPT_LENGTH } from '../shared/practice.ts';
 import type { PracticeDetail, PracticeSummary, ReviewReport } from '../shared/practice.ts';
 import { api } from './api.ts';
+import { copyText } from './clipboard.ts';
 import { renderPrompt } from './markdown.ts';
 import { taskLabel } from './review-labels.ts';
+import PracticeTimer from './PracticeTimer.vue';
 import ReviewPanel from './ReviewPanel.vue';
 import ReviewSidebar from './ReviewSidebar.vue';
 
@@ -12,6 +14,7 @@ const drawerQuery = () => window.matchMedia('(max-width: 820px)');
 const isDrawerMode = ref(drawerQuery().matches);
 const sidebar = ref(!isDrawerMode.value);
 const practices = ref<PracticeSummary[]>([]);
+const searchQuery = ref('');
 const current = shallowRef<PracticeDetail | null>(null);
 const prompt = ref('');
 const answer = ref('');
@@ -20,13 +23,20 @@ const busy = ref(false);
 const error = ref('');
 const reports = shallowRef<ReviewReport[]>([]);
 const reviewUnavailable = ref(false);
+const checkingReview = ref(false);
 const selectedReportFile = ref('');
 const selectedAnnotationId = ref('');
+const toast = ref('');
+let toastTimer: number | undefined;
+let reviewLoadedFor = '';
 let fetchingReview: PracticeDetail | undefined;
 let reviewTimer: number | undefined;
 let mediaQuery: MediaQueryList | undefined;
 const promptInput = ref<HTMLTextAreaElement>();
 const answerInput = ref<HTMLTextAreaElement>();
+const confirmDialog = ref<HTMLDialogElement>();
+let resolveConfirm: ((choice: 'save' | 'discard' | 'cancel') => void) | undefined;
+
 const dirty = computed(() => current.value
   ? prompt.value !== current.value.attempt.prompt || answer.value !== current.value.attempt.answer
   : Boolean(prompt.value || answer.value));
@@ -34,6 +44,16 @@ const canSave = computed(() => !busy.value && dirty.value && Boolean(prompt.valu
 const title = computed(() => current.value?.title ?? '新建练习');
 const preview = computed(() => renderPrompt(prompt.value));
 const words = computed(() => answer.value.match(/[\p{Script=Latin}\p{N}]+(?:['’\u2010-][\p{Script=Latin}\p{N}]+)*/gu)?.length ?? 0);
+const sentences = computed(() => {
+  const trimmed = answer.value.trim();
+  if (!trimmed) return 0;
+  return trimmed.split(/[.!?]+(?:\s+|$)/).filter((part) => /[\p{Script=Latin}\p{N}]/u.test(part)).length;
+});
+const filteredPractices = computed(() => {
+  const query = searchQuery.value.trim().toLowerCase();
+  if (!query) return practices.value;
+  return practices.value.filter((item) => item.title.toLowerCase().includes(query));
+});
 const round = (id: string) => `第 ${Number(id)} 轮`;
 const describe = (value: unknown) => value instanceof Error ? value.message : '无法访问本地练习室。';
 const activeReport = computed(() => {
@@ -47,6 +67,12 @@ const kicker = computed(() => {
   const parts = [ready.review.level, ready.review.task ? taskLabel[ready.review.task] : undefined].filter(Boolean);
   return parts.length ? parts.join(' · ') : '写作 / 汉译英';
 });
+
+function notify(message: string) {
+  toast.value = message;
+  window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => { toast.value = ''; }, 2600);
+}
 
 function resizeTextarea(el?: HTMLTextAreaElement) {
   if (!el) return;
@@ -72,8 +98,28 @@ async function refreshList() {
   practices.value = await api.list();
 }
 
-function guard() {
-  return !dirty.value || window.confirm('这份作答还没有保存。放弃当前编辑？');
+function settleConfirm(choice: 'save' | 'discard' | 'cancel') {
+  confirmDialog.value?.close();
+  const resolve = resolveConfirm;
+  resolveConfirm = undefined;
+  resolve?.(choice);
+}
+
+function onDialogClick(event: MouseEvent) {
+  if (event.target === confirmDialog.value) settleConfirm('cancel');
+}
+
+async function guard(): Promise<boolean> {
+  if (!dirty.value) return true;
+  const dialog = confirmDialog.value;
+  if (!dialog) return window.confirm('这份作答还没有保存。放弃当前编辑？');
+  const choice = await new Promise<'save' | 'discard' | 'cancel'>((resolve) => {
+    resolveConfirm = resolve;
+    dialog.showModal();
+  });
+  if (choice === 'discard') return true;
+  if (choice === 'save') return await save();
+  return false;
 }
 
 function beforeUnload(event: BeforeUnloadEvent) {
@@ -91,6 +137,7 @@ function setPractice(detail: PracticeDetail) {
 
 function resetReview() {
   reports.value = [];
+  reviewLoadedFor = '';
   reviewUnavailable.value = false;
   returnToAnswer();
 }
@@ -106,24 +153,41 @@ function selectReport(file: string) {
   selectedAnnotationId.value = '';
 }
 
-async function refreshReview() {
+async function refreshReview(manual = false) {
   const detail = current.value;
   if (!detail || fetchingReview === detail) return;
   fetchingReview = detail;
+  if (manual) checkingReview.value = true;
+  const folder = detail.attempt.folder;
+  const previousFiles = new Set(reports.value.filter((r) => r.state === 'ready').map((r) => r.file));
+  const alreadyLoaded = reviewLoadedFor === folder;
   try {
     const next = await api.reviews(detail.id, detail.attempt.id);
     if (current.value !== detail) return;
     reviewUnavailable.value = false;
-    if (JSON.stringify(next) !== JSON.stringify(reports.value)) reports.value = next;
+    const changed = JSON.stringify(next) !== JSON.stringify(reports.value);
+    if (changed) reports.value = next;
+    reviewLoadedFor = folder;
+    if (alreadyLoaded) {
+      const added = next.find((r) => r.state === 'ready' && !previousFiles.has(r.file));
+      if (added) notify(`收到新的批改报告：${added.title}`);
+      else if (manual) notify(changed ? '批改报告已更新' : '暂时没有新的批改报告');
+    } else if (manual) {
+      notify(next.length ? `已加载 ${next.length} 份批改报告` : '尚未检测到批改文件');
+    }
     if (!activeReport.value) {
       returnToAnswer();
     } else if (!activeReport.value.review.annotations.some(({ id }) => id === selectedAnnotationId.value)) {
       selectedAnnotationId.value = '';
     }
   } catch {
-    if (current.value === detail) reviewUnavailable.value = true;
+    if (current.value === detail) {
+      reviewUnavailable.value = true;
+      if (manual) notify('暂时无法检查批改文件');
+    }
   } finally {
     if (fetchingReview === detail) fetchingReview = undefined;
+    if (manual) checkingReview.value = false;
   }
 }
 
@@ -132,7 +196,7 @@ function checkVisible() {
 }
 
 async function newPractice() {
-  if (busy.value || !guard()) return;
+  if (busy.value || !(await guard())) return;
   current.value = null;
   prompt.value = '';
   answer.value = '';
@@ -146,7 +210,7 @@ async function newPractice() {
 
 async function load(id: string, attempt?: string) {
   if (busy.value || (id === current.value?.id && (!attempt || attempt === current.value.attempt.id))) return;
-  if (!guard()) return;
+  if (!(await guard())) return;
   error.value = '';
   busy.value = true;
   try {
@@ -168,16 +232,20 @@ function changeRound(event: Event) {
   void load(detail.id, next);
 }
 
-async function save() {
-  if (!canSave.value) return;
+async function save(): Promise<boolean> {
+  if (!canSave.value) return false;
   error.value = '';
   busy.value = true;
   const input = { practiceId: current.value?.id, prompt: prompt.value, answer: answer.value };
   try {
-    setPractice(await api.save(input));
+    const saved = await api.save(input);
+    setPractice(saved);
     await refreshList();
+    notify(`已保存为${round(saved.attempt.id)}`);
+    return true;
   } catch (value) {
     error.value = describe(value);
+    return false;
   } finally {
     busy.value = false;
   }
@@ -189,9 +257,23 @@ async function openFolder() {
   error.value = '';
   try {
     await api.open(detail.id, detail.attempt.id);
+    notify('已打开本轮练习目录');
   } catch (value) {
     error.value = describe(value);
   }
+}
+
+async function copyFolderPath() {
+  const folder = current.value?.attempt.folder;
+  if (!folder) return;
+  const ok = await copyText(folder);
+  notify(ok ? '已复制本轮目录路径' : '复制失败，请手动复制路径');
+}
+
+async function copyAnswerText() {
+  if (!answer.value.trim()) return;
+  const ok = await copyText(answer.value);
+  notify(ok ? '已复制英文答案' : '复制失败');
 }
 
 function syncDrawer(event: MediaQueryListEvent) {
@@ -202,6 +284,25 @@ function syncDrawer(event: MediaQueryListEvent) {
 function onGlobalKey(event: KeyboardEvent) {
   if (event.key === 'Escape' && isDrawerMode.value && sidebar.value) {
     sidebar.value = false;
+    return;
+  }
+  const mod = event.ctrlKey || event.metaKey;
+  if (mod && event.key.toLowerCase() === 's') {
+    event.preventDefault();
+    if (activeReport.value) {
+      notify('正在查看批改报告，点「返回作答」后可继续编辑并保存');
+    } else if (canSave.value) {
+      void save();
+    } else if (!dirty.value) {
+      notify('当前内容已保存，没有新的修改');
+    } else {
+      notify('请先填写题面和英文答案再保存');
+    }
+    return;
+  }
+  if ((mod && event.shiftKey || event.altKey) && event.key.toLowerCase() === 'p' && !activeReport.value) {
+    event.preventDefault();
+    promptMode.value = promptMode.value === 'edit' ? 'preview' : 'edit';
   }
 }
 
@@ -222,6 +323,7 @@ onUnmounted(() => {
   document.removeEventListener('visibilitychange', checkVisible);
   window.removeEventListener('focus', checkVisible);
   window.clearInterval(reviewTimer);
+  window.clearTimeout(toastTimer);
 });
 </script>
 
@@ -244,7 +346,10 @@ onUnmounted(() => {
     <div v-if="isDrawerMode && sidebar" class="sidebar-backdrop" aria-hidden="true" @click="sidebar = false"></div>
     <aside v-show="sidebar" id="question-list" class="sidebar" :class="{ 'as-drawer': isDrawerMode }" aria-label="题目列表">
       <div class="sidebar-head">
-        <h2>题目</h2>
+        <div class="sidebar-title-group">
+          <h2>题目</h2>
+          <span v-if="practices.length" class="sidebar-badge">{{ practices.length }}</span>
+        </div>
         <div class="sidebar-head-actions">
           <button class="text-button new-button" type="button" :disabled="busy" @click="newPractice">
             <span aria-hidden="true">＋</span> 新建
@@ -253,9 +358,14 @@ onUnmounted(() => {
             @click="sidebar = false">×</button>
         </div>
       </div>
+      <div v-if="practices.length >= 2" class="sidebar-search">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg>
+        <input v-model="searchQuery" type="search" placeholder="筛选题目…" aria-label="筛选题目">
+      </div>
       <p v-if="practices.length === 0" class="sidebar-empty">保存后，题目会出现在这里。</p>
+      <p v-else-if="filteredPractices.length === 0" class="sidebar-empty">没有找到匹配的题目。</p>
       <ul v-else class="questions">
-        <li v-for="item in practices" :key="item.id">
+        <li v-for="item in filteredPractices" :key="item.id">
           <button type="button" class="question-link" :aria-current="current?.id === item.id ? 'true' : undefined"
             :disabled="busy" :title="item.title" @click="load(item.id)">
             <span>{{ item.title }}</span>
@@ -273,6 +383,7 @@ onUnmounted(() => {
           <h1>{{ title }}</h1>
         </div>
         <div class="toolbar">
+          <PracticeTimer v-if="!activeReport" @finished="notify('30 分钟练习时间到')" />
           <div v-if="current && current.attempts.length > 1" class="select-wrap">
             <select aria-label="作答轮次" class="control control-select"
               :value="current.attempt.id" :disabled="busy" @change="changeRound">
@@ -283,8 +394,16 @@ onUnmounted(() => {
             </svg>
           </div>
           <button v-if="current" class="control" type="button" :disabled="busy"
+            :title="'复制路径：' + current.attempt.folder" @click="copyFolderPath">复制路径</button>
+          <button v-if="current" class="control" type="button" :disabled="busy"
             :title="current.attempt.folder" @click="openFolder">打开文件夹</button>
-          <button v-if="!activeReport" class="control primary" type="button" :disabled="!canSave" @click="save">保存本次练习</button>
+          <button v-if="activeReport" class="control primary" type="button" :disabled="busy" @click="returnToAnswer">
+            <span v-if="dirty" class="draft-dot light" aria-hidden="true"></span>
+            {{ dirty ? '返回继续修改' : '返回作答' }}
+          </button>
+          <button v-else class="control primary" type="button" :disabled="!canSave" title="保存本次练习 (Ctrl+S)" @click="save">
+            保存本次练习
+          </button>
         </div>
       </header>
 
@@ -296,40 +415,77 @@ onUnmounted(() => {
               :prompt="current.attempt.prompt" :answer="current.attempt.answer" :review="activeReport.review"
               :selected-id="selectedAnnotationId" @select="selectedAnnotationId = $event" @close="selectedAnnotationId = ''" />
             <div v-else class="editor-grid">
-        <section class="editor-pane" aria-labelledby="prompt-title">
-          <div class="pane-head">
-            <h2 id="prompt-title">题面</h2>
-            <div class="segmented" role="group" aria-label="题面显示方式">
-              <button type="button" :aria-pressed="promptMode === 'edit'" @click="promptMode = 'edit'">编辑</button>
-              <button type="button" :aria-pressed="promptMode === 'preview'" @click="promptMode = 'preview'">预览</button>
-            </div>
-          </div>
-          <textarea v-if="promptMode === 'edit'" ref="promptInput" v-model="prompt" class="text-input prompt-input" aria-label="Markdown 题面"
-            :maxlength="MAX_PROMPT_LENGTH" :disabled="busy" spellcheck="false"
-            placeholder="粘贴题目，支持 Markdown。"></textarea>
-          <div v-else class="reading-surface">
-            <div v-if="prompt.trim()" class="markdown-content" v-html="preview"></div>
-            <p v-else class="placeholder">题面还没有内容。</p>
-          </div>
-        </section>
-        <section class="editor-pane" aria-labelledby="answer-title">
-          <div class="pane-head">
-            <h2 id="answer-title">我的英文答案</h2>
-            <span class="word-count">{{ words }} 词</span>
-          </div>
-          <textarea ref="answerInput" v-model="answer" class="text-input answer-input" aria-labelledby="answer-title"
-            :maxlength="MAX_ANSWER_LENGTH" :disabled="busy" spellcheck="false" placeholder="在这里写下你的作答。"></textarea>
-        </section>
+              <section class="editor-pane" aria-labelledby="prompt-title">
+                <div class="pane-head">
+                  <h2 id="prompt-title">题面</h2>
+                  <div class="segmented" role="group" aria-label="题面显示方式">
+                    <button type="button" :aria-pressed="promptMode === 'edit'" @click="promptMode = 'edit'">编辑</button>
+                    <button type="button" :aria-pressed="promptMode === 'preview'" @click="promptMode = 'preview'">预览</button>
+                  </div>
+                </div>
+                <textarea v-if="promptMode === 'edit'" ref="promptInput" v-model="prompt" class="text-input prompt-input" aria-label="Markdown 题面"
+                  :maxlength="MAX_PROMPT_LENGTH" :disabled="busy" spellcheck="false"
+                  placeholder="粘贴四六级作文或汉译英题目，支持 Markdown 标题与引用。"></textarea>
+                <div v-else class="reading-surface">
+                  <div v-if="prompt.trim()" class="markdown-content" v-html="preview"></div>
+                  <p v-else class="placeholder">题面还没有内容，可切换到「编辑」粘贴题目。</p>
+                </div>
+              </section>
+              <section class="editor-pane" aria-labelledby="answer-title">
+                <div class="pane-head">
+                  <h2 id="answer-title">我的英文答案</h2>
+                  <div class="pane-head-meta">
+                    <span class="word-count" title="四级作文建议 120–180 词，六级建议 150–200 词">
+                      {{ words }} 词<template v-if="sentences"> · {{ sentences }} 句</template>
+                    </span>
+                    <button v-if="answer.trim()" type="button" class="icon-mini" title="复制英文答案" aria-label="复制英文答案"
+                      @click="copyAnswerText">
+                      <svg viewBox="0 0 16 16" aria-hidden="true">
+                        <rect x="5.5" y="5.5" width="7.5" height="8" rx="1.5"/>
+                        <path d="M10.5 5.5V4A1.5 1.5 0 0 0 9 2.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5"/>
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+                <textarea ref="answerInput" v-model="answer" class="text-input answer-input" aria-labelledby="answer-title"
+                  :maxlength="MAX_ANSWER_LENGTH" :disabled="busy" spellcheck="false" placeholder="在这里写下你的英文作答…"></textarea>
+              </section>
             </div>
             <footer class="workspace-foot">
-              <span role="status">{{ busy ? '处理中…' : dirty ? '有未保存的编辑' : current ? `已保存 · ${round(current.attempt.id)}` : '写完后保存本次练习' }}</span>
+              <span class="foot-status" role="status">
+                <span class="status-dot" :class="{ 'is-dirty': dirty, 'is-saved': !dirty && current }" aria-hidden="true"></span>
+                {{ busy ? '处理中…' : dirty ? '有未保存的编辑' : current ? `已保存 · ${round(current.attempt.id)}` : '写完后保存本次练习' }}
+              </span>
+              <span class="foot-hints">
+                <template v-if="activeReport">点下划线查看批注 · Esc 关闭</template>
+                <template v-else>Ctrl+S 保存 · Alt+P 切换题面预览</template>
+              </span>
             </footer>
           </div>
           <ReviewSidebar v-if="current" :key="current.attempt.folder" :reports="reports" :active-report="activeReport"
             :unavailable="reviewUnavailable" :selected-id="selectedAnnotationId" :busy="busy"
-            @select-report="selectReport" @return-to-answer="returnToAnswer" @select="selectedAnnotationId = $event" />
+            :dirty="dirty" :checking="checkingReview" :folder="current.attempt.folder"
+            @select-report="selectReport" @return-to-answer="returnToAnswer" @select="selectedAnnotationId = $event"
+            @refresh="refreshReview(true)" @copy-folder="copyFolderPath" />
         </div>
       </div>
     </main>
   </div>
+
+  <dialog ref="confirmDialog" class="confirm-dialog" aria-labelledby="confirm-title"
+    @cancel.prevent="settleConfirm('cancel')" @click="onDialogClick">
+    <div class="confirm-box">
+      <h2 id="confirm-title">有未保存的编辑</h2>
+      <p>当前作答还没有保存，切换后会丢失未保存的修改。</p>
+      <div class="confirm-actions">
+        <button type="button" class="control" @click="settleConfirm('cancel')">继续编辑</button>
+        <button type="button" class="control danger-outline" @click="settleConfirm('discard')">放弃修改</button>
+        <button v-if="canSave" type="button" class="control primary" @click="settleConfirm('save')">保存并继续</button>
+      </div>
+    </div>
+  </dialog>
+
+  <Transition name="toast">
+    <div v-if="toast" class="toast" role="status" aria-live="polite">{{ toast }}</div>
+  </Transition>
 </template>
