@@ -247,16 +247,22 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
 </script>
 
 <template>
-  <div class="report-summary">
-    <div>
+  <div class="report-overview">
+    <div class="report-summary">
       <p class="review-kicker">{{ reviewStatus[review.status] }}<template v-if="review.level"> · {{ review.level }}</template></p>
       <p v-if="review.summary" class="review-summary-text">{{ review.summary }}</p>
       <p v-else-if="review.status === 'complete' && !review.annotations.length" class="review-summary-text">未发现明显问题。</p>
     </div>
-    <div v-if="review.score" class="review-score">
-      <strong>{{ review.score.value }} <span>/ {{ review.score.out_of }}</span></strong>
-      <span>练习估分 · {{ review.score.note }}</span>
-    </div>
+    <section class="review-score" aria-labelledby="review-score-title">
+      <h2 id="review-score-title">练习估分</h2>
+      <template v-if="review.score">
+        <p class="review-score-value">
+          <strong>{{ review.score.value }}</strong> <span>/ {{ review.score.out_of }}</span>
+        </p>
+        <p class="review-score-note"><strong>评分依据：</strong>{{ review.score.note }}</p>
+      </template>
+      <p v-else class="review-score-note">这份报告未给出估分。</p>
+    </section>
   </div>
 
   <section v-if="review.questions?.length" class="review-questions" aria-label="待补充">

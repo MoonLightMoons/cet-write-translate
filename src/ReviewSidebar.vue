@@ -39,7 +39,11 @@ watch(() => props.selectedId, (id) => {
           <button v-if="report.state === 'ready'" type="button" class="question-link"
             :aria-current="activeReport?.file === report.file ? 'true' : undefined"
             :title="report.file" :disabled="busy" @click="emit('selectReport', report.file)">
-            <span>{{ report.title }}</span><span class="rail-status">{{ reviewStatus[report.review.status] }}</span>
+            <span>{{ report.title }}</span>
+            <span v-if="report.review.score" class="rail-score">
+              {{ report.review.score.value }} / {{ report.review.score.out_of }}
+            </span>
+            <span v-else class="rail-status">{{ reviewStatus[report.review.status] }}</span>
           </button>
           <div v-else class="review-file-error" :title="report.file">
             <span>{{ report.title }}</span><p class="rail-note rail-error">{{ report.message }}</p>
