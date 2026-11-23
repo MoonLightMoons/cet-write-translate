@@ -226,24 +226,24 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
 .timer-pill button:focus-visible { outline-offset: -3px; }
 .timer-menu {
   position: fixed; inset: 0 auto auto 0; visibility: hidden;
-  width: min(176px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); overflow: auto;
+  width: min(202px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); overflow: auto;
   margin: 0; padding: 4px; border: 1px solid var(--line-strong); border-radius: 10px;
   background: var(--paper); color: var(--ink);
   box-shadow: 0 12px 28px rgba(20, 34, 27, 0.16), 0 2px 6px rgba(20, 34, 27, 0.08);
 }
-.timer-option {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%;
-  padding: 7px 9px; border: 0; border-radius: 6px; background: transparent;
-  color: var(--ink); font-size: .82rem; text-align: left;
+.timer-countdown, .timer-stopwatch { border-radius: 6px; font-size: .82rem; }
+.timer-countdown { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 5px 7px; }
+.timer-countdown label { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.timer-countdown label span:last-child { color: var(--muted); font-size: .76rem; font-weight: 400; }
+.timer-countdown input {
+  width: 56px; min-height: 30px; padding: 4px 5px; border: 1px solid var(--line-strong); border-radius: 6px;
+  background: var(--paper); color: var(--ink); font-variant-numeric: tabular-nums;
 }
-.timer-option:hover, .timer-option[aria-expanded="true"] { background: var(--paper-soft); }
-.timer-option[aria-current="true"] { background: var(--active-bg); color: var(--green-strong); font-weight: 650; }
-.timer-option:focus-visible { outline-offset: -2px; }
-.timer-option svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.timer-custom { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 4px 4px; font-size: .78rem; }
-.timer-custom label { display: flex; align-items: center; gap: 5px; color: var(--muted); white-space: nowrap; }
-.timer-custom input { width: 62px; min-height: 30px; padding: 4px 6px; border: 1px solid var(--line-strong); border-radius: 6px; color: var(--ink); }
-.timer-custom .control { min-height: 30px; padding: 4px 8px; font-size: inherit; }
+.timer-countdown .control { min-height: 30px; padding: 4px 7px; font-size: .76rem; white-space: nowrap; }
+.timer-stopwatch { width: 100%; margin-top: 2px; padding: 7px; border: 0; background: transparent; color: var(--ink); text-align: left; }
+.timer-stopwatch:hover { background: var(--paper-soft); }
+.timer-countdown[aria-current="true"], .timer-stopwatch[aria-current="true"] { background: var(--active-bg); color: var(--green-strong); font-weight: 650; }
+.timer-stopwatch:focus-visible { outline-offset: -2px; }
 
 .icon-mini {
   width: 26px; height: 26px; display: grid; place-items: center; flex: none;

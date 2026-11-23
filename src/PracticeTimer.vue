@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { autoUpdate, computePosition, flip, offset, shift } from '@floating-ui/dom';
-import { computed, nextTick, onUnmounted, ref, shallowRef, useId, watchPostEffect } from 'vue';
+import { computed, onUnmounted, ref, shallowRef, useId, watchPostEffect } from 'vue';
 import { advanceTimer, createTimer, DEFAULT_TIMER_MINUTES, pauseTimer, startTimer, timerSeconds } from './timer.ts';
 import type { TimerState } from './timer.ts';
 
@@ -16,16 +16,7 @@ const settings = ref<HTMLElement>();
 const settingsId = useId();
 const settingsOpen = ref(false);
 const menuPosition = shallowRef<{ left: string; top: string; visibility: 'visible' }>();
-const customOpen = ref(false);
-const customInput = ref<HTMLInputElement>();
-const customMinutes = ref<number | string>(DEFAULT_TIMER_MINUTES);
-const choices = [
-  { id: 'default', label: `${DEFAULT_TIMER_MINUTES} 分钟倒计时` },
-  { id: 'stopwatch', label: '正计时' },
-  { id: 'custom', label: '自定义倒计时' },
-] as const;
-const currentChoice = computed(() => state.value.mode === 'stopwatch' ? 'stopwatch' :
-  state.value.minutes === DEFAULT_TIMER_MINUTES ? 'default' : 'custom');
+const countdownMinutes = ref<number | string>(DEFAULT_TIMER_MINUTES);
 const formatted = computed(() => {
   const seconds = timerSeconds(state.value, clock.value);
   return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
@@ -62,10 +53,7 @@ function reset() {
 
 function onSettingsToggle(event: ToggleEvent) {
   settingsOpen.value = event.newState === 'open';
-  if (settingsOpen.value) {
-    customOpen.value = false;
-    customMinutes.value = state.value.minutes;
-  }
+  if (settingsOpen.value) countdownMinutes.value = state.value.minutes;
 }
 
 watchPostEffect((onCleanup) => {
@@ -86,23 +74,14 @@ watchPostEffect((onCleanup) => {
   });
 });
 
-function applyMode(mode: TimerState['mode'], minutes?: number) {
+function applyMode(mode: TimerState['mode'], minutes = state.value.minutes) {
   state.value = createTimer(mode, minutes);
   settings.value?.hidePopover();
   trigger.value?.focus({ preventScroll: true });
 }
 
-function selectMode(choice: typeof choices[number]['id']) {
-  if (choice === 'custom') {
-    customOpen.value = !customOpen.value;
-    if (customOpen.value) void nextTick(() => customInput.value?.focus());
-    return;
-  }
-  applyMode(choice === 'stopwatch' ? 'stopwatch' : 'countdown');
-}
-
-function applyCustom() {
-  const minutes = Number(customMinutes.value);
+function applyCountdown() {
+  const minutes = Number(countdownMinutes.value);
   if (Number.isInteger(minutes) && minutes >= 1 && minutes <= 180) applyMode('countdown', minutes);
 }
 
@@ -139,18 +118,16 @@ onUnmounted(stopTick);
 
   <div :id="settingsId" ref="settings" class="timer-menu" popover="auto" role="group" aria-label="计时模式"
     :style="menuPosition" @beforetoggle="onSettingsToggle">
-    <button v-for="choice in choices" :key="choice.id" type="button" class="timer-option"
-      :aria-current="choice.id === currentChoice ? 'true' : undefined"
-      :aria-expanded="choice.id === 'custom' ? customOpen : undefined" @click="selectMode(choice.id)">
-      <span>{{ choice.label }}</span>
-      <svg v-if="choice.id === currentChoice" viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8 3 3 7-7"/></svg>
-    </button>
-    <form v-if="customOpen" class="timer-custom" @submit.prevent="applyCustom">
+    <form class="timer-countdown" aria-label="倒计时" :aria-current="state.mode === 'countdown' ? 'true' : undefined"
+      @submit.prevent="applyCountdown">
       <label>
-        <input ref="customInput" v-model.number="customMinutes" type="number" min="1" max="180" step="1" required aria-label="自定义分钟数">
+        <span>倒计时</span>
+        <input v-model.number="countdownMinutes" type="number" min="1" max="180" step="1" required aria-label="倒计时分钟数">
         <span>分钟</span>
       </label>
       <button type="submit" class="control primary">确定</button>
     </form>
+    <button type="button" class="timer-stopwatch" :aria-current="state.mode === 'stopwatch' ? 'true' : undefined"
+      @click="applyMode('stopwatch')">正计时</button>
   </div>
 </template>
