@@ -66,3 +66,21 @@ test('only deleted or replaced characters from the open option are struck in the
   assert.deepEqual(select(other).filter((piece) => piece.removed).map((piece) => piece.text), ['try']);
   assert.equal(markPieces(answer, ranges).some((piece) => piece.removed), false);
 });
+
+test('preview windows snap long context to whole words and expose the suggested snippet', () => {
+  const answer = 'More than thirty books have found new readers through the exchange corner. The program not only reduced waste but also gave students a chance.';
+  const file = 'answer.txt';
+  const locations = new Map<string, Located>([
+    ['opening', locate(answer, { id: 'opening', file, quote: 'More than' })!],
+    ['verb', locate(answer, { id: 'verb', file, quote: 'have found new readers' })!],
+  ]);
+  const preview = previewOption({
+    edits: [
+      { op: 'replace', anchor: 'opening', text: 'By the end of May this year, more than' },
+      { op: 'replace', anchor: 'verb', text: 'had found new readers' },
+    ],
+  }, locations, answer)!;
+  const before = preview.windows[0].before.map((piece) => piece.text).join('');
+  assert.equal(before.endsWith('not only…'), true);
+  assert.equal(preview.suggestion, 'By the end of May this year, more than thirty books had found new readers');
+});

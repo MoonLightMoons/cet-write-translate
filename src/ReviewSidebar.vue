@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import type { Judgment, ReviewReport } from '../shared/practice.ts';
 import { judgmentLabel, kindLabel, reviewStatus } from './review-labels.ts';
 
@@ -8,6 +8,8 @@ const props = defineProps<{
   activeReport?: Extract<ReviewReport, { state: 'ready' }>;
   unavailable: boolean;
   selectedId: string;
+  activeFilter: Judgment | 'all';
+  hoveredId: string;
   busy: boolean;
   dirty: boolean;
   checking: boolean;
@@ -17,26 +19,39 @@ const emit = defineEmits<{
   selectReport: [file: string];
   returnToAnswer: [];
   select: [id: string];
+  filter: [value: Judgment | 'all'];
+  hover: [id: string];
   refresh: [];
   copyFolder: [];
 }>();
-const filter = ref<Judgment | 'all'>('all');
+
+const listContainer = ref<HTMLElement>();
 const compactListOpen = ref(false);
 const annotations = computed(() => props.activeReport?.review.annotations ?? []);
 const categories = computed(() => (Object.keys(judgmentLabel) as Judgment[]).map((judgment) => ({
   judgment,
   count: annotations.value.filter((annotation) => annotation.judgment === judgment).length,
 })).filter(({ judgment, count }) => count || judgment === 'error' || judgment === 'suggestion'));
-const listed = computed(() => filter.value === 'all' ? annotations.value :
-  annotations.value.filter((annotation) => annotation.judgment === filter.value));
+const listed = computed(() => props.activeFilter === 'all' ? annotations.value :
+  annotations.value.filter((annotation) => annotation.judgment === props.activeFilter));
 
 watch(() => props.activeReport?.file, () => {
-  filter.value = 'all';
   compactListOpen.value = false;
 });
 watch(() => props.selectedId, (id) => {
-  if (id && !listed.value.some((annotation) => annotation.id === id)) filter.value = 'all';
+  if (!id) return;
+  if (!listed.value.some((annotation) => annotation.id === id)) {
+    emit('filter', 'all');
+  }
+  void nextTick(() => {
+    const item = listContainer.value?.querySelector<HTMLElement>(`[data-review-item="${CSS.escape(id)}"]`);
+    item?.scrollIntoView({ block: 'nearest' });
+  });
 });
+
+function toggleSelect(id: string) {
+  emit('select', props.selectedId === id ? '' : id);
+}
 </script>
 
 <template>
@@ -92,13 +107,13 @@ watch(() => props.selectedId, (id) => {
     <section v-if="activeReport && annotations.length" class="rail-card category-card" aria-labelledby="category-title">
       <div class="rail-heading">
         <h2 id="category-title">批注类型</h2>
-        <button type="button" class="text-button rail-action all-filter" :aria-pressed="filter === 'all'"
-          @click="filter = 'all'">全部</button>
+        <button type="button" class="text-button rail-action all-filter" :aria-pressed="activeFilter === 'all'"
+          @click="emit('filter', 'all')">全部</button>
       </div>
       <div class="category-grid">
         <button v-for="{ judgment, count } in categories" :key="judgment" type="button" class="category-tile"
-          :class="'tone-' + judgment" :aria-pressed="filter === judgment"
-          @click="filter = filter === judgment ? 'all' : judgment">
+          :class="'tone-' + judgment" :aria-pressed="activeFilter === judgment"
+          @click="emit('filter', activeFilter === judgment ? 'all' : judgment)">
           <span>{{ judgmentLabel[judgment] }}</span><strong>{{ count }}</strong>
         </button>
       </div>
@@ -115,12 +130,18 @@ watch(() => props.selectedId, (id) => {
         </div>
       </div>
       <div id="review-fallback"></div>
-      <div class="annotation-list-body">
+      <div ref="listContainer" class="annotation-list-body">
         <p v-if="!listed.length" class="rail-note">暂无此类批注。</p>
-        <ul v-else>
+        <ul v-else @pointerleave="emit('hover', '')">
           <li v-for="annotation in listed" :key="annotation.id">
-            <button type="button" class="annotation-list-button" :aria-pressed="selectedId === annotation.id"
-              :data-review-item="annotation.id" :disabled="busy" @click="emit('select', annotation.id)">
+            <button type="button" class="annotation-list-button"
+              :class="{ 'is-hovered': hoveredId === annotation.id && selectedId !== annotation.id }"
+              :aria-pressed="selectedId === annotation.id"
+              :data-review-item="annotation.id" :disabled="busy"
+              @click="toggleSelect(annotation.id)"
+              @pointerenter="emit('hover', annotation.id)"
+              @focus="emit('hover', annotation.id)"
+              @blur="emit('hover', '')">
               <span class="judgment" :class="'tone-' + annotation.judgment">{{ kindLabel[annotation.kind] }}</span>
               <span class="annotation-excerpt">{{ annotation.note }}</span>
             </button>

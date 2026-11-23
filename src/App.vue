@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { MAX_ANSWER_LENGTH, MAX_PROMPT_LENGTH } from '../shared/practice.ts';
-import type { PracticeDetail, PracticeSummary, ReviewReport } from '../shared/practice.ts';
+import type { Judgment, PracticeDetail, PracticeSummary, ReviewReport } from '../shared/practice.ts';
 import { api } from './api.ts';
 import { copyText } from './clipboard.ts';
 import { renderPrompt } from './markdown.ts';
@@ -26,6 +26,8 @@ const reviewUnavailable = ref(false);
 const checkingReview = ref(false);
 const selectedReportFile = ref('');
 const selectedAnnotationId = ref('');
+const reviewFilter = ref<Judgment | 'all'>('all');
+const hoveredAnnotationId = ref('');
 const toast = ref('');
 let toastTimer: number | undefined;
 let reviewLoadedFor = '';
@@ -145,12 +147,16 @@ function resetReview() {
 function returnToAnswer() {
   selectedReportFile.value = '';
   selectedAnnotationId.value = '';
+  reviewFilter.value = 'all';
+  hoveredAnnotationId.value = '';
 }
 
 function selectReport(file: string) {
   if (busy.value || file === selectedReportFile.value) return;
   selectedReportFile.value = file;
   selectedAnnotationId.value = '';
+  reviewFilter.value = 'all';
+  hoveredAnnotationId.value = '';
 }
 
 async function refreshReview(manual = false) {
@@ -413,7 +419,9 @@ onUnmounted(() => {
           <div class="editor-region">
             <ReviewPanel v-if="current && activeReport" :key="current.attempt.folder + '/' + activeReport.file"
               :prompt="current.attempt.prompt" :answer="current.attempt.answer" :review="activeReport.review"
-              :selected-id="selectedAnnotationId" @select="selectedAnnotationId = $event" @close="selectedAnnotationId = ''" />
+              :selected-id="selectedAnnotationId" :active-filter="reviewFilter" :hovered-id="hoveredAnnotationId"
+              @select="selectedAnnotationId = $event" @close="selectedAnnotationId = ''"
+              @hover="hoveredAnnotationId = $event" @notify="notify" />
             <div v-else class="editor-grid">
               <section class="editor-pane" aria-labelledby="prompt-title">
                 <div class="pane-head">
@@ -457,15 +465,17 @@ onUnmounted(() => {
                 {{ busy ? '处理中…' : dirty ? '有未保存的编辑' : current ? `已保存 · ${round(current.attempt.id)}` : '写完后保存本次练习' }}
               </span>
               <span class="foot-hints">
-                <template v-if="activeReport">点下划线查看批注 · Esc 关闭</template>
+                <template v-if="activeReport">点下划线查看批注 · [ / ] 切换上一条/下一条 · Esc 关闭</template>
                 <template v-else>Ctrl+S 保存 · Alt+P 切换题面预览</template>
               </span>
             </footer>
           </div>
           <ReviewSidebar v-if="current" :key="current.attempt.folder" :reports="reports" :active-report="activeReport"
-            :unavailable="reviewUnavailable" :selected-id="selectedAnnotationId" :busy="busy"
+            :unavailable="reviewUnavailable" :selected-id="selectedAnnotationId" :active-filter="reviewFilter"
+            :hovered-id="hoveredAnnotationId" :busy="busy"
             :dirty="dirty" :checking="checkingReview" :folder="current.attempt.folder"
             @select-report="selectReport" @return-to-answer="returnToAnswer" @select="selectedAnnotationId = $event"
+            @filter="reviewFilter = $event" @hover="hoveredAnnotationId = $event"
             @refresh="refreshReview(true)" @copy-folder="copyFolderPath" />
         </div>
       </div>

@@ -60,7 +60,29 @@ export function markPieces(text: string, ranges: MarkRange[], change?: Pick<Opti
 type Patch = Bounds & { text: string };
 export interface DiffPiece { text: string; changed?: true }
 export interface PreviewWindow { before: DiffPiece[]; after: DiffPiece[] }
-export interface OptionPreview { windows: PreviewWindow[]; removed: Bounds[]; target: Bounds }
+export interface OptionPreview { windows: PreviewWindow[]; removed: Bounds[]; target: Bounds; suggestion: string }
+
+const wordChar = /[\p{Script=Latin}\p{N}'’\u2010-]/u;
+
+function snapWindowStart(text: string, lineStart: number, rawStart: number, first: number): number {
+  if (rawStart <= lineStart) return lineStart;
+  let start = rawStart;
+  if (wordChar.test(text[start - 1]) && wordChar.test(text[start])) {
+    while (start < first && wordChar.test(text[start])) start++;
+  }
+  while (start < first && text[start] === ' ') start++;
+  return start;
+}
+
+function snapWindowEnd(text: string, lineEnd: number, rawEnd: number, last: number): number {
+  if (rawEnd >= lineEnd) return lineEnd;
+  let end = rawEnd;
+  if (wordChar.test(text[end - 1]) && wordChar.test(text[end])) {
+    while (end > last && wordChar.test(text[end - 1])) end--;
+  }
+  while (end > last && text[end - 1] === ' ') end--;
+  return end;
+}
 
 function patchWindows(text: string, patches: Patch[]): PreviewWindow[] {
   const clusters: Patch[][] = [];
@@ -78,8 +100,8 @@ function patchWindows(text: string, patches: Patch[]): PreviewWindow[] {
     const lineStart = first === 0 ? 0 : text.lastIndexOf('\n', first - 1) + 1;
     const newline = text.indexOf('\n', last);
     const lineEnd = newline === -1 ? text.length : newline;
-    const start = Math.max(lineStart, first - 54);
-    const end = Math.min(lineEnd, last + 54);
+    const start = snapWindowStart(text, lineStart, Math.max(lineStart, first - 54), first);
+    const end = snapWindowEnd(text, lineEnd, Math.min(lineEnd, last + 54), last);
     const before: DiffPiece[] = [];
     const after: DiffPiece[] = [];
     const both = (value: string) => {
@@ -100,6 +122,21 @@ function patchWindows(text: string, patches: Patch[]): PreviewWindow[] {
     if (end < lineEnd) both('…');
     return { before, after };
   });
+}
+
+function buildSuggestion(text: string, patches: Patch[]): string {
+  if (!patches.length) return '';
+  const start = patches[0].start;
+  const end = patches.at(-1)!.end;
+  let cursor = start;
+  let out = '';
+  for (const patch of patches) {
+    out += text.slice(cursor, patch.start);
+    out += patch.text;
+    cursor = patch.end;
+  }
+  out += text.slice(cursor, end);
+  return out.trim();
 }
 
 export function previewOption(
@@ -124,5 +161,5 @@ export function previewOption(
   }
   if (!target) return null;
   const removed = patches.filter(({ start, end }) => start < end).map(({ start, end }) => ({ start, end }));
-  return { windows: patchWindows(answer, patches), removed, target };
+  return { windows: patchWindows(answer, patches), removed, target, suggestion: buildSuggestion(answer, patches) };
 }
