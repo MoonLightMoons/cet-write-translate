@@ -24,3 +24,14 @@ test('diffAnswers highlights word-level replacements and preserves full text', (
   assert.deepEqual(result.segments.filter((s) => s.type === 'delete').map((s) => s.text), ['puts', 'each']);
   assert.deepEqual(result.segments.filter((s) => s.type === 'insert').map((s) => s.text), ['put', 'every']);
 });
+
+test('whitespace changes are counted when they appear in the diff', () => {
+  const result = diffAnswers('We go.', 'We  go.');
+  assert.equal(result.changed, true);
+  assert.equal(result.deletions, 1);
+  assert.equal(result.additions, 1);
+  assert.deepEqual(result.segments.filter((s) => s.type !== 'equal'), [
+    { type: 'delete', text: ' ' },
+    { type: 'insert', text: '  ' },
+  ]);
+});

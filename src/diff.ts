@@ -122,12 +122,12 @@ export function diffAnswers(beforeRaw: string, afterRaw: string): WordDiffResult
   let additions = 0;
   let deletions = 0;
   for (const segment of segments) {
-    if (segment.type === 'insert' && segment.text.trim()) additions++;
-    if (segment.type === 'delete' && segment.text.trim()) deletions++;
+    if (segment.type === 'insert') additions++;
+    if (segment.type === 'delete') deletions++;
   }
   return {
     segments,
-    changed: additions > 0 || deletions > 0 || before !== after,
+    changed: true,
     additions,
     deletions,
   };
