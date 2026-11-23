@@ -80,7 +80,7 @@ function toggleSelect(id: string) {
         <li v-for="report in reports" :key="report.file">
           <button v-if="report.state === 'ready'" type="button" class="question-link"
             :aria-current="activeReport?.file === report.file ? 'true' : undefined"
-            :title="report.file" :disabled="busy" @click="emit('selectReport', report.file)">
+            :title="report.review.title ?? report.file" :disabled="busy" @click="emit('selectReport', report.file)">
             <span>{{ report.title }}</span>
             <span v-if="report.review.score" class="rail-score">
               {{ report.review.score.value }} / {{ report.review.score.out_of }}

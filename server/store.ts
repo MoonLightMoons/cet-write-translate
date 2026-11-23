@@ -197,7 +197,7 @@ export class PracticeStore {
       if (!title) continue;
       const state = await this.readReview(folder, file);
       if (state.state === 'pending') continue;
-      const report = { file, title, ...state };
+      const report = { file, title: state.state === 'ready' ? state.review.title ?? title : title, ...state };
       if (file === defaultReviewFile) reports.unshift(report);
       else reports.push(report);
     }
@@ -207,8 +207,8 @@ export class PracticeStore {
   async saveModelReview(id: string, attemptId: string, review: Review): Promise<ReviewReport> {
     const folder = await this.attemptFolder(id, attemptId);
     const stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
-    const title = `模型批改-${stamp}-${randomUUID()}`;
-    const file = `review.${title}.json`;
+    const name = `模型批改-${stamp}-${randomUUID()}`;
+    const file = `review.${name}.json`;
     const text = JSON.stringify(review, null, 2) + '\n';
     if (Buffer.byteLength(text) > maxReviewBytes) throw new PracticeError('模型返回的批改报告过大。', 502);
     const temp = join(folder, `.${file}.tmp`);
@@ -218,7 +218,7 @@ export class PracticeStore {
     } finally {
       await unlink(temp).catch(() => undefined);
     }
-    return { file, title, state: 'ready', review };
+    return { file, title: review.title ?? name, state: 'ready', review };
   }
 
   private async readReview(folder: string, file: string): Promise<ReviewState> {

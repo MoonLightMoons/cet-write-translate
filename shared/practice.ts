@@ -69,6 +69,7 @@ export interface Annotation {
 export interface Review {
   version: 1;
   status: 'complete' | 'partial' | 'blocked';
+  title?: string;
   task?: 'essay' | 'translation';
   level?: 'CET-4' | 'CET-6';
   summary?: string;

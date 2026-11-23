@@ -114,7 +114,7 @@ test('model review sends only the saved attempt and publishes a validated report
   const next = await store.save({ practiceId: first.id, prompt: first.attempt.prompt, answer: 'The book was published in 2019.' });
   const previous = { version: 1, status: 'complete', annotations: [], summary: '已有批改' };
   await writeFile(join(first.attempt.folder, 'review.json'), JSON.stringify(previous));
-  const generated = { ...previous, summary: '漏译年份。', score: { value: 11, out_of: 15, note: '主要意思准确，但遗漏关键信息。' } };
+  const generated = { ...previous, title: '漏译出版年份', summary: '漏译年份。', score: { value: 11, out_of: 15, note: '主要意思准确，但遗漏关键信息。' } };
   const key = 'test-key-not-for-storage';
   const calls: { path?: string; method?: string; auth?: string; body: string }[] = [];
   const provider = await listen(t, createServer(async (req, res) => {
@@ -126,7 +126,9 @@ test('model review sends only the saved attempt and publishes a validated report
     if (req.url === '/compat/v1/models') {
       res.end(JSON.stringify({ data: [{ id: 'grading-model' }, { id: 'bad-model' }, { id: 'grading-model' }] }));
     } else if (req.url === '/compat/v1/chat/completions') {
-      const content = JSON.parse(body).model === 'bad-model' ? '不是报告' : '```json\n' + JSON.stringify(generated) + '\n```';
+      const { model } = JSON.parse(body);
+      const review = { ...generated, title: model === 'untitled-model' ? undefined : `  ${generated.title}\n` };
+      const content = model === 'bad-model' ? '不是报告' : '```json\n' + JSON.stringify(review) + '\n```';
       res.end(JSON.stringify({ choices: [{ message: { content }, finish_reason: 'stop' }] }));
     } else {
       res.writeHead(302, { location: '/compat/v1/models' }).end();
@@ -151,18 +153,28 @@ test('model review sends only the saved attempt and publishes a validated report
   assert.equal(calls[1].path, '/compat/v1/chat/completions');
   assert.equal(calls[1].auth, `Bearer ${key}`);
   assert.equal(sent.model, 'grading-model');
+  assert.match(sent.messages.find(({ role }: { role: string }) => role === 'system').content, /填写 title/);
   assert.deepEqual(JSON.parse(sent.messages.find(({ role }: { role: string }) => role === 'user').content), {
     prompt: first.attempt.prompt, answer: first.attempt.answer,
   });
   assert.ok(!calls[1].body.includes(key));
+  assert.equal(report.title, generated.title);
   assert.deepEqual(report.review, generated);
   const saved = await readFile(join(first.attempt.folder, report.file), 'utf8');
   assert.deepEqual(JSON.parse(saved), generated);
   assert.ok(!saved.includes(key));
 
+  const untitled = await request(endpoint, { ...config, model: 'untitled-model' });
+  assert.equal(untitled.status, 201);
+  const fallback = await untitled.json();
+  assert.equal(fallback.title, '模型批改');
   assert.equal((await request(endpoint, { ...config, model: 'bad-model' })).status, 502);
-  assert.deepEqual((await store.reviews(first.id, first.attempt.id)).map(({ file }) => file), ['review.json', report.file]);
+  const listed = await store.reviews(first.id, first.attempt.id);
+  assert.equal(listed[0].title, '默认批改');
+  assert.equal(listed.length, 3);
+  assert.deepEqual(listed.find(({ file }) => file === report.file), report);
+  assert.deepEqual(listed.find(({ file }) => file === fallback.file), fallback);
   assert.deepEqual(await store.reviews(first.id, next.attempt.id), []);
   assert.equal((await request('/api/models', { ...config, baseUrl: provider + '/redirect' })).status, 502);
-  assert.equal(calls.length, 4);
+  assert.equal(calls.length, 5);
 });

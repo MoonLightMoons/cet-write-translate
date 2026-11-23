@@ -5,13 +5,17 @@ import type { Review, ReviewState } from '../shared/practice.ts';
 export const reviewSchema = JSON.parse(readFileSync(new URL('../spec/review.schema.json', import.meta.url), 'utf8'));
 const validate = new Ajv({ strict: true }).compile<Review>(reviewSchema);
 
-export function parseReview(text: string, file = 'review.json'): Exclude<ReviewState, { state: 'pending' }> {
+export function parseReview(text: string, file = 'review.json'): ReturnType<typeof validateReview> {
   let data: unknown;
   try {
     data = JSON.parse(text);
   } catch {
     return { state: 'invalid', message: `${file} 的 JSON 格式有误。` };
   }
+  return validateReview(data, file);
+}
+
+export function validateReview(data: unknown, file = 'review.json'): Exclude<ReviewState, { state: 'pending' }> {
   if (!validate(data)) {
     const first = validate.errors?.[0];
     const location = first?.instancePath || '文件根节点';
