@@ -11,3 +11,6 @@ export const kindLabel: Record<AnnotationKind, string> = {
 export const reviewStatus: Record<Review['status'], string> = {
   complete: '批改完成', partial: '部分完成', blocked: '待补充',
 };
+export const taskLabel: Record<NonNullable<Review['task']>, string> = {
+  essay: '作文', translation: '汉译英',
+};

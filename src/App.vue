@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { MAX_ANSWER_LENGTH, MAX_PROMPT_LENGTH } from '../shared/practice.ts';
 import type { PracticeDetail, PracticeSummary, ReviewReport } from '../shared/practice.ts';
 import { api } from './api.ts';
 import { renderPrompt } from './markdown.ts';
+import { taskLabel } from './review-labels.ts';
 import ReviewPanel from './ReviewPanel.vue';
 import ReviewSidebar from './ReviewSidebar.vue';
 
-const narrow = () => window.matchMedia('(max-width: 740px)').matches;
-const sidebar = ref(!narrow());
+const drawerQuery = () => window.matchMedia('(max-width: 820px)');
+const isDrawerMode = ref(drawerQuery().matches);
+const sidebar = ref(!isDrawerMode.value);
 const practices = ref<PracticeSummary[]>([]);
 const current = shallowRef<PracticeDetail | null>(null);
 const prompt = ref('');
@@ -22,7 +24,9 @@ const selectedReportFile = ref('');
 const selectedAnnotationId = ref('');
 let fetchingReview: PracticeDetail | undefined;
 let reviewTimer: number | undefined;
+let mediaQuery: MediaQueryList | undefined;
 const promptInput = ref<HTMLTextAreaElement>();
+const answerInput = ref<HTMLTextAreaElement>();
 const dirty = computed(() => current.value
   ? prompt.value !== current.value.attempt.prompt || answer.value !== current.value.attempt.answer
   : Boolean(prompt.value || answer.value));
@@ -36,6 +40,33 @@ const activeReport = computed(() => {
   const report = reports.value.find(({ file }) => file === selectedReportFile.value);
   return report?.state === 'ready' ? report : undefined;
 });
+const kicker = computed(() => {
+  const ready = activeReport.value ?? reports.value.find((report): report is Extract<ReviewReport, { state: 'ready' }> =>
+    report.state === 'ready' && Boolean(report.review.level || report.review.task));
+  if (!ready) return '写作 / 汉译英';
+  const parts = [ready.review.level, ready.review.task ? taskLabel[ready.review.task] : undefined].filter(Boolean);
+  return parts.length ? parts.join(' · ') : '写作 / 汉译英';
+});
+
+function resizeTextarea(el?: HTMLTextAreaElement) {
+  if (!el) return;
+  const { scrollX, scrollY } = window;
+  el.style.height = 'auto';
+  el.style.height = `${el.scrollHeight}px`;
+  if (window.scrollY !== scrollY) window.scrollTo(scrollX, scrollY);
+}
+
+watch([prompt, promptMode, activeReport], () => {
+  if (!activeReport.value && promptMode.value === 'edit') {
+    void nextTick(() => resizeTextarea(promptInput.value));
+  }
+}, { flush: 'post' });
+
+watch([answer, activeReport], () => {
+  if (!activeReport.value) {
+    void nextTick(() => resizeTextarea(answerInput.value));
+  }
+}, { flush: 'post' });
 
 async function refreshList() {
   practices.value = await api.list();
@@ -108,7 +139,7 @@ async function newPractice() {
   promptMode.value = 'edit';
   resetReview();
   error.value = '';
-  if (narrow()) sidebar.value = false;
+  if (isDrawerMode.value) sidebar.value = false;
   await nextTick();
   promptInput.value?.focus();
 }
@@ -120,7 +151,7 @@ async function load(id: string, attempt?: string) {
   busy.value = true;
   try {
     setPractice(await api.load(id, attempt));
-    if (narrow()) sidebar.value = false;
+    if (isDrawerMode.value) sidebar.value = false;
   } catch (value) {
     error.value = describe(value);
   } finally {
@@ -163,7 +194,21 @@ async function openFolder() {
   }
 }
 
+function syncDrawer(event: MediaQueryListEvent) {
+  isDrawerMode.value = event.matches;
+  sidebar.value = !event.matches;
+}
+
+function onGlobalKey(event: KeyboardEvent) {
+  if (event.key === 'Escape' && isDrawerMode.value && sidebar.value) {
+    sidebar.value = false;
+  }
+}
+
 onMounted(() => {
+  mediaQuery = drawerQuery();
+  mediaQuery.addEventListener('change', syncDrawer);
+  window.addEventListener('keydown', onGlobalKey);
   window.addEventListener('beforeunload', beforeUnload);
   document.addEventListener('visibilitychange', checkVisible);
   window.addEventListener('focus', checkVisible);
@@ -171,6 +216,8 @@ onMounted(() => {
   void refreshList().catch((value: unknown) => { error.value = describe(value); });
 });
 onUnmounted(() => {
+  mediaQuery?.removeEventListener('change', syncDrawer);
+  window.removeEventListener('keydown', onGlobalKey);
   window.removeEventListener('beforeunload', beforeUnload);
   document.removeEventListener('visibilitychange', checkVisible);
   window.removeEventListener('focus', checkVisible);
@@ -193,13 +240,18 @@ onUnmounted(() => {
     <span class="brand-meta">CET-4 / CET-6</span>
   </header>
 
-  <div class="shell" :class="{ 'sidebar-closed': !sidebar }">
-    <aside v-show="sidebar" id="question-list" class="sidebar" aria-label="题目列表">
+  <div class="shell" :class="{ 'sidebar-closed': !sidebar, 'is-drawer': isDrawerMode }">
+    <div v-if="isDrawerMode && sidebar" class="sidebar-backdrop" aria-hidden="true" @click="sidebar = false"></div>
+    <aside v-show="sidebar" id="question-list" class="sidebar" :class="{ 'as-drawer': isDrawerMode }" aria-label="题目列表">
       <div class="sidebar-head">
         <h2>题目</h2>
-        <button class="text-button new-button" type="button" :disabled="busy" @click="newPractice">
-          <span aria-hidden="true">＋</span> 新建
-        </button>
+        <div class="sidebar-head-actions">
+          <button class="text-button new-button" type="button" :disabled="busy" @click="newPractice">
+            <span aria-hidden="true">＋</span> 新建
+          </button>
+          <button v-if="isDrawerMode" class="icon-button drawer-close" type="button" aria-label="关闭题目列表"
+            @click="sidebar = false">×</button>
+        </div>
       </div>
       <p v-if="practices.length === 0" class="sidebar-empty">保存后，题目会出现在这里。</p>
       <ul v-else class="questions">
@@ -217,14 +269,19 @@ onUnmounted(() => {
     <main class="workspace">
       <header class="workspace-head">
         <div class="page-title">
-          <p class="kicker">写作 / 汉译英</p>
+          <p class="kicker">{{ kicker }}</p>
           <h1>{{ title }}</h1>
         </div>
         <div class="toolbar">
-          <select v-if="current && current.attempts.length > 1" aria-label="作答轮次" class="control"
-            :value="current.attempt.id" :disabled="busy" @change="changeRound">
-            <option v-for="id in [...current.attempts].reverse()" :key="id" :value="id">{{ round(id) }}</option>
-          </select>
+          <div v-if="current && current.attempts.length > 1" class="select-wrap">
+            <select aria-label="作答轮次" class="control control-select"
+              :value="current.attempt.id" :disabled="busy" @change="changeRound">
+              <option v-for="id in [...current.attempts].reverse()" :key="id" :value="id">{{ round(id) }}</option>
+            </select>
+            <svg class="select-chevron" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M4.2 6.2 8 10l3.8-3.8"/>
+            </svg>
+          </div>
           <button v-if="current" class="control" type="button" :disabled="busy"
             :title="current.attempt.folder" @click="openFolder">打开文件夹</button>
           <button v-if="!activeReport" class="control primary" type="button" :disabled="!canSave" @click="save">保存本次练习</button>
@@ -260,7 +317,7 @@ onUnmounted(() => {
             <h2 id="answer-title">我的英文答案</h2>
             <span class="word-count">{{ words }} 词</span>
           </div>
-          <textarea v-model="answer" class="text-input answer-input" aria-labelledby="answer-title"
+          <textarea ref="answerInput" v-model="answer" class="text-input answer-input" aria-labelledby="answer-title"
             :maxlength="MAX_ANSWER_LENGTH" :disabled="busy" spellcheck="false" placeholder="在这里写下你的作答。"></textarea>
         </section>
             </div>

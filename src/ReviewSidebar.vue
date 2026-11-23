@@ -12,6 +12,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ selectReport: [file: string]; returnToAnswer: []; select: [id: string] }>();
 const filter = ref<Judgment | 'all'>('all');
+const compactListOpen = ref(false);
 const annotations = computed(() => props.activeReport?.review.annotations ?? []);
 const categories = computed(() => (Object.keys(judgmentLabel) as Judgment[]).map((judgment) => ({
   judgment,
@@ -20,7 +21,10 @@ const categories = computed(() => (Object.keys(judgmentLabel) as Judgment[]).map
 const listed = computed(() => filter.value === 'all' ? annotations.value :
   annotations.value.filter((annotation) => annotation.judgment === filter.value));
 
-watch(() => props.activeReport?.file, () => { filter.value = 'all'; });
+watch(() => props.activeReport?.file, () => {
+  filter.value = 'all';
+  compactListOpen.value = false;
+});
 watch(() => props.selectedId, (id) => {
   if (id && !listed.value.some((annotation) => annotation.id === id)) filter.value = 'all';
 });
@@ -69,22 +73,29 @@ watch(() => props.selectedId, (id) => {
       </div>
     </section>
 
-    <section v-if="activeReport && annotations.length" class="rail-card annotation-list" aria-labelledby="annotation-list-title">
+    <section v-if="activeReport && annotations.length" class="rail-card annotation-list"
+      :class="{ 'is-compact-open': compactListOpen }" aria-labelledby="annotation-list-title">
       <div class="rail-heading">
         <h2 id="annotation-list-title">批注清单</h2>
-        <span class="rail-count">{{ listed.length }} 条</span>
+        <div class="rail-heading-end">
+          <span class="rail-count">{{ listed.length }} 条</span>
+          <button type="button" class="text-button rail-action list-toggle" :aria-expanded="compactListOpen"
+            @click="compactListOpen = !compactListOpen">{{ compactListOpen ? '收起' : '展开' }}</button>
+        </div>
       </div>
       <div id="review-fallback"></div>
-      <p v-if="!listed.length" class="rail-note">暂无此类批注。</p>
-      <ul v-else>
-        <li v-for="annotation in listed" :key="annotation.id">
-          <button type="button" class="annotation-list-button" :aria-pressed="selectedId === annotation.id"
-            :data-review-item="annotation.id" :disabled="busy" @click="emit('select', annotation.id)">
-            <span class="judgment" :class="'tone-' + annotation.judgment">{{ kindLabel[annotation.kind] }}</span>
-            <span class="annotation-excerpt">{{ annotation.note }}</span>
-          </button>
-        </li>
-      </ul>
+      <div class="annotation-list-body">
+        <p v-if="!listed.length" class="rail-note">暂无此类批注。</p>
+        <ul v-else>
+          <li v-for="annotation in listed" :key="annotation.id">
+            <button type="button" class="annotation-list-button" :aria-pressed="selectedId === annotation.id"
+              :data-review-item="annotation.id" :disabled="busy" @click="emit('select', annotation.id)">
+              <span class="judgment" :class="'tone-' + annotation.judgment">{{ kindLabel[annotation.kind] }}</span>
+              <span class="annotation-excerpt">{{ annotation.note }}</span>
+            </button>
+          </li>
+        </ul>
+      </div>
     </section>
   </aside>
 </template>
