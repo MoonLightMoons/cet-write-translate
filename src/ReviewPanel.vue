@@ -35,6 +35,7 @@ const isManual = computed(() => Boolean(manualPosition.value));
 const floating = computed(() => Boolean(reference.value) || isManual.value);
 const dragging = ref(false);
 let drag: { pointer: number; start: Point; origin: Point; width: number } | undefined;
+let pressedInGrid = false;
 let trigger: HTMLElement | undefined;
 let seekTarget = false;
 let preferChangeTarget = false;
@@ -164,9 +165,11 @@ function stepAnnotation(delta: number) {
 
 function interact(event: MouseEvent | KeyboardEvent) {
   if (event instanceof KeyboardEvent && event.key !== 'Enter' && event.key !== ' ') return;
+  const clickedInGrid = event instanceof MouseEvent && pressedInGrid;
+  if (event instanceof MouseEvent) pressedInGrid = false;
   const mark = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-annotation-ids]') : null;
   if (!mark) {
-    if (event instanceof MouseEvent && detail.value && !dragging.value && !window.getSelection()?.toString()) {
+    if (clickedInGrid && detail.value && !window.getSelection()?.toString()) {
       closeDetail();
     }
     return;
@@ -289,10 +292,10 @@ watch([isManual, popover], ([manual, panel], _old, onCleanup) => {
 
 function startDrag(event: PointerEvent) {
   if (!event.isPrimary || event.button !== 0 || drag || !grid.value || !popover.value) return;
+  // A captured drag can emit a click on the grid even though the press began on the grip.
+  pressedInGrid = false;
   const { x, y, width } = popover.value.getBoundingClientRect();
   drag = { pointer: event.pointerId, start: { x: event.clientX, y: event.clientY }, origin: { x, y }, width };
-  // The grid stays mounted even when the card moves from the sidebar to the page overlay.
-  grid.value.setPointerCapture(event.pointerId);
   event.preventDefault();
 }
 
@@ -300,8 +303,13 @@ function moveDetail(event: PointerEvent) {
   if (!drag || drag.pointer !== event.pointerId || !popover.value) return;
   const dx = event.clientX - drag.start.x;
   const dy = event.clientY - drag.start.y;
-  if (!dragging.value && Math.abs(dx) + Math.abs(dy) < 4) return;
-  dragging.value = true;
+  if (!dragging.value) {
+    if (Math.abs(dx) + Math.abs(dy) < 4) return;
+    // Capture only after movement so a double-click still reaches the grip.
+    // The grid stays mounted when the fallback card moves to the page overlay.
+    grid.value?.setPointerCapture(event.pointerId);
+    dragging.value = true;
+  }
   const position = withinViewport({ x: drag.origin.x + dx, y: drag.origin.y + dy }, popover.value);
   manualPosition.value = { ...position, width: drag.width };
 }
@@ -316,6 +324,10 @@ function endDrag(event?: PointerEvent) {
 
 function resetPosition() {
   manualPosition.value = undefined;
+}
+
+function cancelDrag() {
+  endDrag();
 }
 
 function nudgeDetail(event: KeyboardEvent) {
@@ -370,8 +382,20 @@ function onKey(event: KeyboardEvent) {
   }
 }
 
-onMounted(() => window.addEventListener('keydown', onKey));
-onUnmounted(() => window.removeEventListener('keydown', onKey));
+onMounted(() => {
+  window.addEventListener('keydown', onKey);
+  window.addEventListener('pointermove', moveDetail);
+  window.addEventListener('pointerup', endDrag);
+  window.addEventListener('pointercancel', endDrag);
+  window.addEventListener('blur', cancelDrag);
+});
+onUnmounted(() => {
+  window.removeEventListener('keydown', onKey);
+  window.removeEventListener('pointermove', moveDetail);
+  window.removeEventListener('pointerup', endDrag);
+  window.removeEventListener('pointercancel', endDrag);
+  window.removeEventListener('blur', cancelDrag);
+});
 </script>
 
 <template>
@@ -405,7 +429,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
 
   <div ref="grid" class="editor-grid review-grid" @click="interact" @keydown="interact"
     @pointerover="onGridOver" @pointerleave="onGridLeave"
-    @pointermove="moveDetail" @pointerup="endDrag" @pointercancel="endDrag" @lostpointercapture="endDrag">
+    @pointerdown="pressedInGrid = $event.isPrimary && $event.button === 0" @lostpointercapture="endDrag">
     <section class="editor-pane" aria-labelledby="review-prompt-title">
       <div class="pane-head"><h2 id="review-prompt-title">题面</h2></div>
       <div class="reading-surface"><div class="markdown-content reviewed-prompt" v-html="resolved.prompt"></div></div>
