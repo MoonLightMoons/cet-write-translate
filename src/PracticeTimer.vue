@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { autoUpdate, computePosition, flip, offset, shift } from '@floating-ui/dom';
-import { computed, onUnmounted, ref, shallowRef, useId, watchPostEffect } from 'vue';
+import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui';
+import { computed, onUnmounted, ref, shallowRef } from 'vue';
 import { advanceTimer, createTimer, DEFAULT_TIMER_MINUTES, pauseTimer, startTimer, timerSeconds } from './timer.ts';
 import type { TimerState } from './timer.ts';
 
@@ -11,11 +11,7 @@ const rounds = new Map<string, TimerState>();
 let roundKey: string | undefined;
 let interval: number | undefined;
 
-const trigger = ref<HTMLButtonElement>();
-const settings = ref<HTMLElement>();
-const settingsId = useId();
 const settingsOpen = ref(false);
-const menuPosition = shallowRef<{ left: string; top: string; visibility: 'visible' }>();
 const countdownMinutes = ref<number | string>(DEFAULT_TIMER_MINUTES);
 const formatted = computed(() => {
   const seconds = timerSeconds(state.value, clock.value);
@@ -41,7 +37,7 @@ function toggle() {
   if (state.value.phase === 'running') {
     update(pauseTimer);
   } else if (state.value.phase === 'ready' || state.value.phase === 'paused') {
-    settings.value?.hidePopover();
+    settingsOpen.value = false;
     update(startTimer);
     interval = window.setInterval(() => update(advanceTimer), 250);
   }
@@ -51,33 +47,14 @@ function reset() {
   state.value = createTimer(state.value.mode, state.value.minutes);
 }
 
-function onSettingsToggle(event: ToggleEvent) {
-  settingsOpen.value = event.newState === 'open';
-  if (settingsOpen.value) countdownMinutes.value = state.value.minutes;
+function setSettingsOpen(open: boolean) {
+  if (open) countdownMinutes.value = state.value.minutes;
+  settingsOpen.value = open;
 }
-
-watchPostEffect((onCleanup) => {
-  const anchor = trigger.value;
-  const panel = settings.value;
-  if (!settingsOpen.value || !anchor || !panel) return;
-  let active = true;
-  const cleanup = autoUpdate(anchor, panel, async () => {
-    const { x, y } = await computePosition(anchor, panel, {
-      strategy: 'fixed', placement: 'bottom-start', middleware: [offset(6), flip({ padding: 8 }), shift({ padding: 8 })],
-    });
-    if (active) menuPosition.value = { left: `${x}px`, top: `${y}px`, visibility: 'visible' };
-  });
-  onCleanup(() => {
-    active = false;
-    cleanup();
-    menuPosition.value = undefined;
-  });
-});
 
 function applyMode(mode: TimerState['mode'], minutes = state.value.minutes) {
   state.value = createTimer(mode, minutes);
-  settings.value?.hidePopover();
-  trigger.value?.focus({ preventScroll: true });
+  settingsOpen.value = false;
 }
 
 function applyCountdown() {
@@ -87,7 +64,7 @@ function applyCountdown() {
 
 function switchRound(key?: string, carry = false) {
   if (key !== undefined && key === roundKey) return;
-  settings.value?.hidePopover();
+  settingsOpen.value = false;
   const now = performance.now();
   update(carry ? advanceTimer : pauseTimer, now);
   if (roundKey) rounds.set(roundKey, pauseTimer(state.value, now));
@@ -100,34 +77,42 @@ onUnmounted(stopTick);
 </script>
 
 <template>
-  <div class="timer-pill" :class="{ 'is-running': state.phase === 'running', 'is-finished': state.phase === 'finished' }"
-    role="group" aria-label="练习计时器">
-    <button v-if="state.phase === 'ready'" ref="trigger" type="button" class="timer-readout timer-settings-trigger"
-      :aria-label="`选择计时模式，当前 ${modeLabel}`" title="选择计时模式" :popovertarget="settingsId" :aria-expanded="settingsOpen">
-      <span class="timer-text">{{ formatted }}</span>
-      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
-    </button>
-    <span v-else class="timer-readout" role="timer" :aria-label="modeLabel">
-      <span class="timer-text">{{ formatted }}</span>
-    </span>
-    <span v-if="state.phase === 'finished'" class="timer-ended">时间到</span>
-    <button v-else type="button" class="timer-action" :aria-label="`${action}计时`" @click="toggle">{{ action }}</button>
-    <button v-if="state.phase === 'paused' || state.phase === 'finished'" type="button" class="timer-reset"
-      aria-label="重置计时器" @click="reset">重置</button>
-  </div>
+  <PopoverRoot :open="settingsOpen" @update:open="setSettingsOpen">
+    <div class="timer-pill" :class="{ 'is-running': state.phase === 'running', 'is-finished': state.phase === 'finished' }"
+      role="group" aria-label="练习计时器">
+      <PopoverTrigger v-if="state.phase === 'ready'" class="timer-readout timer-settings-trigger"
+        :aria-label="`计时设置：${modeLabel}`" title="计时设置">
+        <span class="timer-text">{{ formatted }}</span>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+      </PopoverTrigger>
+      <span v-else class="timer-readout" role="timer" :aria-label="modeLabel">
+        <span class="timer-text">{{ formatted }}</span>
+      </span>
+      <span v-if="state.phase === 'finished'" class="timer-ended">时间到</span>
+      <button v-else type="button" class="timer-action" :aria-label="`${action}计时`" @click="toggle">{{ action }}</button>
+      <button v-if="state.phase === 'paused' || state.phase === 'finished'" type="button" class="timer-reset"
+        aria-label="重置计时器" @click="reset">重置</button>
+    </div>
 
-  <div :id="settingsId" ref="settings" class="timer-menu" popover="auto" role="group" aria-label="计时模式"
-    :style="menuPosition" @beforetoggle="onSettingsToggle">
-    <form class="timer-countdown" aria-label="倒计时" :aria-current="state.mode === 'countdown' ? 'true' : undefined"
-      @submit.prevent="applyCountdown">
-      <label>
-        <span>倒计时</span>
-        <input v-model.number="countdownMinutes" type="number" min="1" max="180" step="1" required aria-label="倒计时分钟数">
-        <span>分钟</span>
-      </label>
-      <button type="submit" class="control primary">确定</button>
-    </form>
-    <button type="button" class="timer-stopwatch" :aria-current="state.mode === 'stopwatch' ? 'true' : undefined"
-      @click="applyMode('stopwatch')">正计时</button>
-  </div>
+    <PopoverPortal>
+      <PopoverContent class="timer-menu" aria-label="计时设置" align="start" :side-offset="6" :collision-padding="8">
+        <form class="timer-countdown" aria-label="倒计时" :aria-current="state.mode === 'countdown' ? 'true' : undefined"
+          @submit.prevent="applyCountdown">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12M6 21h12M8 3v4l4 5-4 5v4M16 3v4l-4 5 4 5v4"/></svg>
+          <label>
+            <input v-model.number="countdownMinutes" type="number" inputmode="numeric" min="1" max="180" step="1" required aria-label="倒计时分钟数">
+            <span aria-hidden="true">分</span>
+          </label>
+          <button type="submit" class="control primary timer-apply" aria-label="应用倒计时" title="应用倒计时">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>
+          </button>
+        </form>
+        <button type="button" class="timer-stopwatch" :aria-current="state.mode === 'stopwatch' ? 'true' : undefined"
+          @click="applyMode('stopwatch')">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="14" r="7"/><path d="M9 3h6m-3 0v4m0 4v3m5-5 2-2"/></svg>
+          正计时
+        </button>
+      </PopoverContent>
+    </PopoverPortal>
+  </PopoverRoot>
 </template>
