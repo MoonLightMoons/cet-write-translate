@@ -23,6 +23,7 @@ const emit = defineEmits<{
   hover: [id: string];
   refresh: [];
   copyFolder: [];
+  modelReview: [];
 }>();
 
 const listContainer = ref<HTMLElement>();
@@ -74,6 +75,7 @@ function toggleSelect(id: string) {
           </button>
         </div>
       </div>
+      <button type="button" class="control rail-model-button" :disabled="busy" @click="emit('modelReview')">模型批改</button>
       <ul v-if="reports.length" class="questions review-reports">
         <li v-for="report in reports" :key="report.file">
           <button v-if="report.state === 'ready'" type="button" class="question-link"

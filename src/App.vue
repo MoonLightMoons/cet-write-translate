@@ -7,6 +7,7 @@ import { copyText } from './clipboard.ts';
 import { diffAnswers } from './diff.ts';
 import { renderPrompt } from './markdown.ts';
 import { taskLabel } from './review-labels.ts';
+import ModelReviewDialog from './ModelReviewDialog.vue';
 import PracticeTimer from './PracticeTimer.vue';
 import ReviewPanel from './ReviewPanel.vue';
 import ReviewSidebar from './ReviewSidebar.vue';
@@ -37,12 +38,14 @@ const hoveredAnnotationId = ref('');
 const toast = ref('');
 let toastTimer: number | undefined;
 let reviewLoadedFor = '';
+let reportsRevision = 0;
 let fetchingReview: PracticeDetail | undefined;
 let reviewTimer: number | undefined;
 let mediaQuery: MediaQueryList | undefined;
 const promptInput = ref<HTMLTextAreaElement>();
 const answerInput = ref<HTMLTextAreaElement>();
 const confirmDialog = ref<HTMLDialogElement>();
+const modelDialog = ref<InstanceType<typeof ModelReviewDialog>>();
 let resolveConfirm: ((choice: 'save' | 'discard' | 'cancel') => void) | undefined;
 
 const dirty = computed(() => current.value
@@ -198,17 +201,27 @@ function selectReport(file: string) {
   hoveredAnnotationId.value = '';
 }
 
+function onModelReport(practice: PracticeDetail, report: ReviewReport, open: boolean) {
+  if (current.value === practice) {
+    reportsRevision++;
+    if (!reports.value.some(({ file }) => file === report.file)) reports.value = [...reports.value, report];
+    if (open) selectReport(report.file);
+  }
+  notify(`${round(practice.attempt.id)}的模型批改已保存`);
+}
+
 async function refreshReview(manual = false) {
   const detail = current.value;
   if (!detail || fetchingReview === detail) return;
   fetchingReview = detail;
   if (manual) checkingReview.value = true;
   const folder = detail.attempt.folder;
+  const revision = reportsRevision;
   const previousFiles = new Set(reports.value.filter((r) => r.state === 'ready').map((r) => r.file));
   const alreadyLoaded = reviewLoadedFor === folder;
   try {
     const next = await api.reviews(detail.id, detail.attempt.id);
-    if (current.value !== detail) return;
+    if (current.value !== detail || revision !== reportsRevision) return;
     reviewUnavailable.value = false;
     const changed = JSON.stringify(next) !== JSON.stringify(reports.value);
     if (changed) reports.value = next;
@@ -226,7 +239,7 @@ async function refreshReview(manual = false) {
       selectedAnnotationId.value = '';
     }
   } catch {
-    if (current.value === detail) {
+    if (current.value === detail && revision === reportsRevision) {
       reviewUnavailable.value = true;
       if (manual) notify('暂时无法检查批改文件');
     }
@@ -532,7 +545,7 @@ onUnmounted(() => {
             :dirty="dirty" :checking="checkingReview" :folder="current.attempt.folder"
             @select-report="selectReport" @return-to-answer="returnToAnswer" @select="selectedAnnotationId = $event"
             @filter="reviewFilter = $event" @hover="hoveredAnnotationId = $event"
-            @refresh="refreshReview(true)" @copy-folder="copyFolderPath" />
+            @refresh="refreshReview(true)" @copy-folder="copyFolderPath" @model-review="modelDialog?.show()" />
         </div>
       </div>
     </main>
@@ -550,6 +563,8 @@ onUnmounted(() => {
       </div>
     </div>
   </dialog>
+
+  <ModelReviewDialog ref="modelDialog" :practice="current" :dirty="dirty" @generated="onModelReport" @notify="notify" />
 
   <Transition name="toast">
     <div v-if="toast" class="toast" role="status" aria-live="polite">{{ toast }}</div>

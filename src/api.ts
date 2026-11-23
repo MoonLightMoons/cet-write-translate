@@ -1,4 +1,4 @@
-import type { PracticeDetail, PracticeSummary, ReviewReport, SavePractice } from '../shared/practice.ts';
+import type { ModelConnection, ModelReviewRequest, PracticeDetail, PracticeSummary, ReviewReport, SavePractice } from '../shared/practice.ts';
 
 const base = '/api/practices';
 const practiceUrl = (id: string, attempt?: string) => `${base}/${encodeURIComponent(id)}${attempt ? '/' + encodeURIComponent(attempt) : ''}`;
@@ -20,5 +20,8 @@ export const api = {
   load: (id: string, attempt?: string) => request<PracticeDetail>(practiceUrl(id, attempt)),
   save: (input: SavePractice) => request<PracticeDetail>(base, input),
   reviews: (id: string, attempt: string) => request<ReviewReport[]>(practiceUrl(id, attempt) + '/reviews'),
+  models: (input: ModelConnection) => request<string[]>('/api/models', input),
+  modelReview: (id: string, attempt: string, input: ModelReviewRequest) =>
+    request<ReviewReport>(practiceUrl(id, attempt) + '/model-review', input),
   open: (id: string, attempt: string) => request<{ ok: true }>(practiceUrl(id, attempt) + '/open', {}),
 };

@@ -455,6 +455,19 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
 .confirm-box p { margin: 8px 0 0; font-size: .86rem; color: var(--muted); line-height: 1.65; }
 .confirm-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
 
+.rail-model-button { width: 100%; margin-top: 8px; color: var(--green-strong); font-weight: 650; }
+.model-dialog { width: min(460px, calc(100vw - 28px)); }
+.model-field { display: grid; gap: 5px; margin-top: 12px; min-width: 0; font-size: .85rem; font-weight: 650; }
+.model-field input {
+  width: 100%; min-width: 0; min-height: 37px; padding: 7px 10px;
+  border: 1px solid var(--line-strong); border-radius: 7px; background: var(--paper); color: var(--ink);
+  font-weight: 400;
+}
+.model-field small { color: var(--muted); font-weight: 400; }
+.model-picker { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
+.model-form .model-error { color: #842d29; }
+.model-form .model-draft-note { color: #73501c; }
+
 .toast {
   position: fixed; left: 50%; bottom: 22px; z-index: 40;
   transform: translateX(-50%);
