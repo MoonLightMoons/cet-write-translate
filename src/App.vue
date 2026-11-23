@@ -46,6 +46,7 @@ const promptInput = ref<HTMLTextAreaElement>();
 const answerInput = ref<HTMLTextAreaElement>();
 const confirmDialog = ref<HTMLDialogElement>();
 const modelDialog = ref<InstanceType<typeof ModelReviewDialog>>();
+const practiceTimer = ref<InstanceType<typeof PracticeTimer>>();
 let resolveConfirm: ((choice: 'save' | 'discard' | 'cancel') => void) | undefined;
 
 const dirty = computed(() => current.value
@@ -255,6 +256,7 @@ function checkVisible() {
 
 async function newPractice() {
   if (busy.value || !(await guard())) return;
+  practiceTimer.value?.switchRound();
   current.value = null;
   prompt.value = '';
   answer.value = '';
@@ -273,7 +275,9 @@ async function load(id: string, attempt?: string) {
   error.value = '';
   busy.value = true;
   try {
-    setPractice(await api.load(id, attempt));
+    const detail = await api.load(id, attempt);
+    practiceTimer.value?.switchRound(detail.attempt.folder);
+    setPractice(detail);
     if (isDrawerMode.value) sidebar.value = false;
   } catch (value) {
     error.value = describe(value);
@@ -295,6 +299,7 @@ async function save(): Promise<boolean> {
   const input = { practiceId: current.value?.id, prompt: prompt.value, answer: answer.value };
   try {
     const saved = await api.save(input);
+    practiceTimer.value?.switchRound(saved.attempt.folder, true);
     setPractice(saved);
     await refreshList();
     notify(`已保存为${round(saved.attempt.id)}`);
@@ -439,7 +444,7 @@ onUnmounted(() => {
           <h1>{{ title }}</h1>
         </div>
         <div class="toolbar">
-          <PracticeTimer v-show="!activeReport" @finished="notify('30 分钟练习时间到')" />
+          <PracticeTimer ref="practiceTimer" @finished="notify('练习时间到')" />
           <RoundSelect v-if="current && current.attempts.length > 1" :attempts="current.attempts"
             :model-value="current.attempt.id" :disabled="busy" @select="changeRound" />
           <button v-if="current" class="control" type="button" :disabled="busy"
