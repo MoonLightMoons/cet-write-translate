@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs';
 import Ajv from 'ajv';
 import type { Review, ReviewState } from '../shared/practice.ts';
 
-const schema = JSON.parse(readFileSync(new URL('../spec/review.schema.json', import.meta.url), 'utf8'));
-const validate = new Ajv({ strict: true }).compile<Review>(schema);
+export const reviewSchema = JSON.parse(readFileSync(new URL('../spec/review.schema.json', import.meta.url), 'utf8'));
+const validate = new Ajv({ strict: true }).compile<Review>(reviewSchema);
 
 export function parseReview(text: string, file = 'review.json'): Exclude<ReviewState, { state: 'pending' }> {
   let data: unknown;

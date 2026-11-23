@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -14,6 +16,15 @@ async function temporaryStore(t: TestContext) {
   const store = new PracticeStore(folder);
   await store.init();
   return store;
+}
+
+async function listen(t: TestContext, server: Server) {
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  return `http://127.0.0.1:${address.port}`;
 }
 
 test('a revision creates its own immutable snapshot under the same question', async (t) => {
@@ -95,4 +106,63 @@ test('HTTP cannot save from another origin or read arbitrary disk paths', async 
   assert.equal((await fetch(url + '/AGENTS.md')).status, 404);
   assert.equal((await post(saved + '/open', url, '{}')).status, 200);
   assert.deepEqual(opened, [practice.attempt.folder]);
+});
+
+test('model review sends only the saved attempt and publishes a validated report alongside existing files', async (t) => {
+  const store = await temporaryStore(t);
+  const first = await store.save({ prompt: '# 翻译\n\n这本书于 2019 年出版。', answer: 'The book was published.' });
+  const next = await store.save({ practiceId: first.id, prompt: first.attempt.prompt, answer: 'The book was published in 2019.' });
+  const previous = { version: 1, status: 'complete', annotations: [], summary: '已有批改' };
+  await writeFile(join(first.attempt.folder, 'review.json'), JSON.stringify(previous));
+  const generated = { ...previous, summary: '漏译年份。', score: { value: 11, out_of: 15, note: '主要意思准确，但遗漏关键信息。' } };
+  const key = 'test-key-not-for-storage';
+  const calls: { path?: string; method?: string; auth?: string; body: string }[] = [];
+  const provider = await listen(t, createServer(async (req, res) => {
+    req.setEncoding('utf8');
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    calls.push({ path: req.url, method: req.method, auth: req.headers.authorization, body });
+    res.setHeader('content-type', 'application/json');
+    if (req.url === '/compat/v1/models') {
+      res.end(JSON.stringify({ data: [{ id: 'grading-model' }, { id: 'bad-model' }, { id: 'grading-model' }] }));
+    } else if (req.url === '/compat/v1/chat/completions') {
+      const content = JSON.parse(body).model === 'bad-model' ? '不是报告' : '```json\n' + JSON.stringify(generated) + '\n```';
+      res.end(JSON.stringify({ choices: [{ message: { content }, finish_reason: 'stop' }] }));
+    } else {
+      res.writeHead(302, { location: '/compat/v1/models' }).end();
+    }
+  }));
+  const url = await listen(t, makeHttpServer({ store, dist: store.root, async openFolder() {} }).server);
+  const request = (path: string, body: object, origin = url) => fetch(url + path, {
+    method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const config = { baseUrl: provider + '/compat/v1/', apiKey: key };
+  assert.equal((await request('/api/models', config, 'https://example.com')).status, 403);
+  assert.equal(calls.length, 0);
+  const models = await request('/api/models', config);
+  assert.deepEqual(await models.json(), ['bad-model', 'grading-model']);
+  assert.deepEqual(calls[0], { path: '/compat/v1/models', method: 'GET', auth: `Bearer ${key}`, body: '' });
+
+  const endpoint = `/api/practices/${first.id}/${first.attempt.id}/model-review`;
+  const response = await request(endpoint, { ...config, model: 'grading-model', answer: 'Unsaved draft' });
+  assert.equal(response.status, 201);
+  const report = await response.json();
+  const sent = JSON.parse(calls[1].body);
+  assert.equal(calls[1].path, '/compat/v1/chat/completions');
+  assert.equal(calls[1].auth, `Bearer ${key}`);
+  assert.equal(sent.model, 'grading-model');
+  assert.deepEqual(JSON.parse(sent.messages.find(({ role }: { role: string }) => role === 'user').content), {
+    prompt: first.attempt.prompt, answer: first.attempt.answer,
+  });
+  assert.ok(!calls[1].body.includes(key));
+  assert.deepEqual(report.review, generated);
+  const saved = await readFile(join(first.attempt.folder, report.file), 'utf8');
+  assert.deepEqual(JSON.parse(saved), generated);
+  assert.ok(!saved.includes(key));
+
+  assert.equal((await request(endpoint, { ...config, model: 'bad-model' })).status, 502);
+  assert.deepEqual((await store.reviews(first.id, first.attempt.id)).map(({ file }) => file), ['review.json', report.file]);
+  assert.deepEqual(await store.reviews(first.id, next.attempt.id), []);
+  assert.equal((await request('/api/models', { ...config, baseUrl: provider + '/redirect' })).status, 502);
+  assert.equal(calls.length, 4);
 });

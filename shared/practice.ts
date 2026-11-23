@@ -13,6 +13,15 @@ export interface SavePractice {
   answer: string;
 }
 
+export interface ModelConnection {
+  baseUrl: string;
+  apiKey: string;
+}
+
+export interface ModelReviewRequest extends ModelConnection {
+  model: string;
+}
+
 export interface PracticeDetail {
   id: string;
   title: string;

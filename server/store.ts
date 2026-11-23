@@ -4,7 +4,7 @@ import { copyFile, lstat, mkdir, mkdtemp, open, readdir, rename, rmdir, unlink, 
 import { join, resolve } from 'node:path';
 import MarkdownIt from 'markdown-it';
 import { MAX_ANSWER_LENGTH, MAX_PROMPT_LENGTH } from '../shared/practice.ts';
-import type { PracticeDetail, PracticeSummary, ReviewReport, ReviewState, SavePractice } from '../shared/practice.ts';
+import type { PracticeDetail, PracticeSummary, Review, ReviewReport, ReviewState, SavePractice } from '../shared/practice.ts';
 import { parseReview } from './review.ts';
 
 const questionPattern = /^\d{8}-[a-f0-9]{12}$/;
@@ -202,6 +202,23 @@ export class PracticeStore {
       else reports.push(report);
     }
     return reports;
+  }
+
+  async saveModelReview(id: string, attemptId: string, review: Review): Promise<ReviewReport> {
+    const folder = await this.attemptFolder(id, attemptId);
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
+    const title = `模型批改-${stamp}-${randomUUID()}`;
+    const file = `review.${title}.json`;
+    const text = JSON.stringify(review, null, 2) + '\n';
+    if (Buffer.byteLength(text) > maxReviewBytes) throw new PracticeError('模型返回的批改报告过大。', 502);
+    const temp = join(folder, `.${file}.tmp`);
+    await writeFile(temp, text, { flag: 'wx' });
+    try {
+      await rename(temp, join(folder, file));
+    } finally {
+      await unlink(temp).catch(() => undefined);
+    }
+    return { file, title, state: 'ready', review };
   }
 
   private async readReview(folder: string, file: string): Promise<ReviewState> {
