@@ -6,7 +6,6 @@ import { api } from './api.ts';
 import { copyText } from './clipboard.ts';
 import { diffAnswers } from './diff.ts';
 import { renderPrompt } from './markdown.ts';
-import { taskLabel } from './review-labels.ts';
 import ModelReviewDialog from './ModelReviewDialog.vue';
 import PracticeTimer from './PracticeTimer.vue';
 import ReviewPanel from './ReviewPanel.vue';
@@ -78,13 +77,6 @@ const describe = (value: unknown) => value instanceof Error ? value.message : '�
 const activeReport = computed(() => {
   const report = reports.value.find(({ file }) => file === selectedReportFile.value);
   return report?.state === 'ready' ? report : undefined;
-});
-const kicker = computed(() => {
-  const ready = activeReport.value ?? reports.value.find((report): report is Extract<ReviewReport, { state: 'ready' }> =>
-    report.state === 'ready' && Boolean(report.review.level || report.review.task));
-  if (!ready) return '写作 / 汉译英';
-  const parts = [ready.review.level, ready.review.task ? taskLabel[ready.review.task] : undefined].filter(Boolean);
-  return parts.length ? parts.join(' · ') : '写作 / 汉译英';
 });
 
 function notify(message: string) {
@@ -400,20 +392,16 @@ onUnmounted(() => {
       </span>
       <span class="brand-title">四六级写译练习室</span>
     </div>
-    <span class="brand-meta">CET-4 / CET-6</span>
   </header>
 
   <div class="shell" :class="{ 'sidebar-closed': !sidebar, 'is-drawer': isDrawerMode }">
     <div v-if="isDrawerMode && sidebar" class="sidebar-backdrop" aria-hidden="true" @click="sidebar = false"></div>
     <aside v-show="sidebar" id="question-list" class="sidebar" :class="{ 'as-drawer': isDrawerMode }" aria-label="题目列表">
       <div class="sidebar-head">
-        <div class="sidebar-title-group">
-          <h2>题目</h2>
-          <span v-if="practices.length" class="sidebar-badge">{{ practices.length }}</span>
-        </div>
+        <h2>题目</h2>
         <div class="sidebar-head-actions">
-          <button class="text-button new-button" type="button" :disabled="busy" @click="newPractice">
-            <span aria-hidden="true">＋</span> 新建
+          <button class="icon-button" type="button" title="新建练习" aria-label="新建练习" :disabled="busy" @click="newPractice">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
           </button>
           <button v-if="isDrawerMode" class="icon-button drawer-close" type="button" aria-label="关闭题目列表"
             @click="sidebar = false">×</button>
@@ -423,8 +411,8 @@ onUnmounted(() => {
         <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg>
         <input v-model="searchQuery" type="search" placeholder="筛选题目…" aria-label="筛选题目">
       </div>
-      <p v-if="practices.length === 0" class="sidebar-empty">保存后，题目会出现在这里。</p>
-      <p v-else-if="filteredPractices.length === 0" class="sidebar-empty">没有找到匹配的题目。</p>
+      <p v-if="practices.length === 0" class="sidebar-empty">暂无题目</p>
+      <p v-else-if="filteredPractices.length === 0" class="sidebar-empty">没有匹配的题目</p>
       <ul v-else class="questions">
         <li v-for="item in filteredPractices" :key="item.id">
           <button type="button" class="question-link" :aria-current="current?.id === item.id ? 'true' : undefined"
@@ -434,13 +422,11 @@ onUnmounted(() => {
           </button>
         </li>
       </ul>
-      <p class="sidebar-foot"><span aria-hidden="true"></span> 保存在本机</p>
     </aside>
 
     <main class="workspace">
       <header class="workspace-head">
         <div class="page-title">
-          <p class="kicker">{{ kicker }}</p>
           <h1>{{ title }}</h1>
         </div>
         <div class="toolbar">
@@ -456,7 +442,7 @@ onUnmounted(() => {
             {{ dirty ? '返回继续修改' : '返回作答' }}
           </button>
           <button v-else class="control primary" type="button" :disabled="!canSave" title="保存本次练习 (Ctrl+S)" @click="save">
-            保存本次练习
+            保存
           </button>
         </div>
       </header>
@@ -481,10 +467,10 @@ onUnmounted(() => {
                 </div>
                 <textarea v-if="promptMode === 'edit'" ref="promptInput" v-model="prompt" class="text-input prompt-input" aria-label="Markdown 题面"
                   :maxlength="MAX_PROMPT_LENGTH" :disabled="busy" spellcheck="false"
-                  placeholder="粘贴四六级作文或汉译英题目，支持 Markdown 标题与引用。"></textarea>
+                  placeholder="粘贴题目和要求，支持 Markdown"></textarea>
                 <div v-else class="reading-surface">
                   <div v-if="prompt.trim()" class="markdown-content" v-html="preview"></div>
-                  <p v-else class="placeholder">题面还没有内容，可切换到「编辑」粘贴题目。</p>
+                  <p v-else class="placeholder">暂无题面</p>
                 </div>
               </section>
               <section class="editor-pane" aria-labelledby="answer-title">
@@ -510,7 +496,7 @@ onUnmounted(() => {
                   </div>
                 </div>
                 <textarea v-if="answerMode === 'edit'" ref="answerInput" v-model="answer" class="text-input answer-input" aria-labelledby="answer-title"
-                  :maxlength="MAX_ANSWER_LENGTH" :disabled="busy" spellcheck="false" placeholder="在这里写下你的英文作答…"></textarea>
+                  :maxlength="MAX_ANSWER_LENGTH" :disabled="busy" spellcheck="false"></textarea>
                 <div v-else class="diff-pane">
                   <div class="diff-banner">
                     <span v-if="loadingPrevious">正在加载{{ previousAttemptId ? round(previousAttemptId) : '上一轮' }}…</span>
@@ -533,14 +519,10 @@ onUnmounted(() => {
                 </div>
               </section>
             </div>
-            <footer class="workspace-foot">
-              <span class="foot-status" role="status">
+            <footer role="status">
+              <span v-if="busy || dirty || current" class="foot-status">
                 <span class="status-dot" :class="{ 'is-dirty': dirty, 'is-saved': !dirty && current }" aria-hidden="true"></span>
-                {{ busy ? '处理中…' : dirty ? '有未保存的编辑' : current ? `已保存 · ${round(current.attempt.id)}` : '写完后保存本次练习' }}
-              </span>
-              <span class="foot-hints">
-                <template v-if="activeReport">点下划线查看批注 · [ / ] 切换上一条/下一条 · Esc 关闭</template>
-                <template v-else>Ctrl+S 保存 · Alt+P 切换题面预览</template>
+                {{ busy ? '处理中…' : dirty ? '未保存' : '已保存' }}
               </span>
             </footer>
           </div>
