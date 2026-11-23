@@ -1,6 +1,10 @@
 <script setup lang="ts">
-import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui';
-import { computed, onUnmounted, ref, shallowRef } from 'vue';
+import {
+  PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger,
+  ToolbarButton, ToolbarRoot,
+  TooltipContent, TooltipPortal, TooltipProvider, TooltipRoot, TooltipTrigger,
+} from 'reka-ui';
+import { computed, nextTick, onUnmounted, ref, shallowRef } from 'vue';
 import { advanceTimer, createTimer, DEFAULT_TIMER_MINUTES, pauseTimer, startTimer, timerSeconds } from './timer.ts';
 import type { TimerState } from './timer.ts';
 
@@ -13,12 +17,14 @@ let interval: number | undefined;
 
 const settingsOpen = ref(false);
 const countdownMinutes = ref<number | string>(DEFAULT_TIMER_MINUTES);
+const actionButton = ref<InstanceType<typeof ToolbarButton>>();
+const resetButton = ref<InstanceType<typeof ToolbarButton>>();
 const formatted = computed(() => {
   const seconds = timerSeconds(state.value, clock.value);
   return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 });
 const modeLabel = computed(() => state.value.mode === 'stopwatch' ? '正计时' : `${state.value.minutes} 分钟倒计时`);
-const action = computed(() => ({ ready: '开始', running: '暂停', paused: '继续', finished: '' })[state.value.phase]);
+const actionLabel = computed(() => ({ ready: '开始计时', running: '暂停计时', paused: '继续计时', finished: '' })[state.value.phase]);
 
 function stopTick() {
   if (interval !== undefined) window.clearInterval(interval);
@@ -30,7 +36,12 @@ function update(transition: (current: TimerState, now: number) => TimerState, no
   clock.value = now;
   state.value = transition(previous, now);
   if (state.value.phase !== 'running') stopTick();
-  if (state.value.phase === 'finished' && previous.phase !== 'finished') emit('finished');
+  if (state.value.phase === 'finished' && previous.phase !== 'finished') {
+    if (document.activeElement === actionButton.value?.$el) {
+      void nextTick(() => resetButton.value?.$el?.focus({ preventScroll: true }));
+    }
+    emit('finished');
+  }
 }
 
 function toggle() {
@@ -45,6 +56,7 @@ function toggle() {
 
 function reset() {
   state.value = createTimer(state.value.mode, state.value.minutes);
+  void nextTick(() => actionButton.value?.$el?.focus({ preventScroll: true }));
 }
 
 function setSettingsOpen(open: boolean) {
@@ -78,21 +90,44 @@ onUnmounted(stopTick);
 
 <template>
   <PopoverRoot :open="settingsOpen" @update:open="setSettingsOpen">
-    <div class="timer-pill" :class="{ 'is-running': state.phase === 'running', 'is-finished': state.phase === 'finished' }"
-      role="group" aria-label="练习计时器">
-      <PopoverTrigger v-if="state.phase === 'ready'" class="timer-readout timer-settings-trigger"
-        :aria-label="`计时设置：${modeLabel}`" title="计时设置">
-        <span class="timer-text">{{ formatted }}</span>
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
-      </PopoverTrigger>
+    <ToolbarRoot class="timer-pill" :class="{ 'is-running': state.phase === 'running', 'is-finished': state.phase === 'finished' }"
+      aria-label="练习计时器" loop>
+      <ToolbarButton v-if="state.phase === 'ready'" as-child>
+        <PopoverTrigger class="timer-readout timer-settings-trigger" :aria-label="`计时设置：${modeLabel}`" title="计时设置">
+          <span class="timer-text">{{ formatted }}</span>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+        </PopoverTrigger>
+      </ToolbarButton>
       <span v-else class="timer-readout" role="timer" :aria-label="modeLabel">
         <span class="timer-text">{{ formatted }}</span>
       </span>
       <span v-if="state.phase === 'finished'" class="timer-ended">时间到</span>
-      <button v-else type="button" class="timer-action" :aria-label="`${action}计时`" @click="toggle">{{ action }}</button>
-      <button v-if="state.phase === 'paused' || state.phase === 'finished'" type="button" class="timer-reset"
-        aria-label="重置计时器" @click="reset">重置</button>
-    </div>
+      <TooltipProvider :delay-duration="350">
+        <TooltipRoot v-if="state.phase !== 'finished'">
+          <TooltipTrigger as-child>
+            <ToolbarButton ref="actionButton" class="timer-command timer-action" :aria-label="actionLabel" @click="toggle">
+              <svg viewBox="0 0 20 20" aria-hidden="true">
+                <path v-if="state.phase === 'running'" d="M5 4.5h3v11H5zm7 0h3v11h-3z"/>
+                <path v-else d="M6 4l10 6-10 6z"/>
+              </svg>
+            </ToolbarButton>
+          </TooltipTrigger>
+          <TooltipPortal>
+            <TooltipContent class="timer-tooltip" :side-offset="6">{{ actionLabel }}</TooltipContent>
+          </TooltipPortal>
+        </TooltipRoot>
+        <TooltipRoot v-if="state.phase === 'paused' || state.phase === 'finished'">
+          <TooltipTrigger as-child>
+            <ToolbarButton ref="resetButton" class="timer-command timer-reset" aria-label="重置计时器" @click="reset">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5v4.5H8M3.7 9a6.4 6.4 0 1 1 1.8 5.7"/></svg>
+            </ToolbarButton>
+          </TooltipTrigger>
+          <TooltipPortal>
+            <TooltipContent class="timer-tooltip" :side-offset="6">重置计时器</TooltipContent>
+          </TooltipPortal>
+        </TooltipRoot>
+      </TooltipProvider>
+    </ToolbarRoot>
 
     <PopoverPortal>
       <PopoverContent class="timer-menu" aria-label="计时设置" align="start" :side-offset="6" :collision-padding="8">
