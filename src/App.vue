@@ -426,7 +426,7 @@ onUnmounted(() => {
           <h1>{{ title }}</h1>
         </div>
         <div class="toolbar">
-          <PracticeTimer v-if="!activeReport" @finished="notify('30 分钟练习时间到')" />
+          <PracticeTimer v-show="!activeReport" @finished="notify('30 分钟练习时间到')" />
           <RoundSelect v-if="current && current.attempts.length > 1" :attempts="current.attempts"
             :model-value="current.attempt.id" :disabled="busy" @select="changeRound" />
           <button v-if="current" class="control" type="button" :disabled="busy"
