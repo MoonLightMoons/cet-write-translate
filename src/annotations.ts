@@ -139,7 +139,7 @@ function buildSuggestion(text: string, patches: Patch[]): string {
     cursor = patch.end;
   }
   out += text.slice(cursor, end);
-  return out.trim();
+  return out;
 }
 
 export function previewOption(

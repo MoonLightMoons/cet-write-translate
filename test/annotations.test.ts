@@ -46,6 +46,17 @@ test('a preview combines one option against the original and preserves insertion
   assert.equal(previewOption({ edits: [{ op: 'delete', anchor: 'source' }] }, positions, answer), null);
 });
 
+test('a copied insertion preserves the spacing needed at the paste point', () => {
+  const answer = 'The book was published.';
+  const file = 'answer.txt';
+  const anchor = locate(answer, { id: 'verb', file, quote: 'published' })!;
+  const positions = new Map([['verb', anchor]]);
+  const after = previewOption({ edits: [{ op: 'insert_after', anchor: 'verb', text: ' in 2019' }] }, positions, answer)!;
+  assert.equal(answer.slice(0, anchor.end) + after.suggestion + answer.slice(anchor.end), 'The book was published in 2019.');
+  const before = previewOption({ edits: [{ op: 'insert_before', anchor: 'verb', text: 'first ' }] }, positions, answer)!;
+  assert.equal(answer.slice(0, anchor.start) + before.suggestion + answer.slice(anchor.start), 'The book was first published.');
+});
+
 test('only deleted or replaced characters from the open option are struck in the original', () => {
   const answer = 'We can really try now.';
   const file = 'answer.txt';
