@@ -342,11 +342,11 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
 }
 .editor-pane:focus-within { border-color: #8ba999; box-shadow: 0 1px 3px #18241f0d, 0 8px 24px #1c3f3210; }
 .pane-head {
-  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 10px;
   padding: 10px 20px; min-height: 48px; border-bottom: 1px solid var(--line); background: var(--paper-soft);
 }
 .pane-head h2 { margin: 0; font-size: .89rem; letter-spacing: .01em; }
-.pane-head-meta { display: flex; align-items: center; gap: 6px; }
+.pane-head-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
 .segmented { display: flex; gap: 2px; border: 1px solid var(--line); background: #eceae1; border-radius: 7px; padding: 2px; white-space: nowrap; }
 .segmented button {
   min-width: 42px; border: 1px solid transparent; border-radius: 5px; background: transparent;
@@ -371,6 +371,25 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
 .answer-input {
   color: var(--ink-en); font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;
   font-size: 1.04rem; line-height: 1.88; letter-spacing: .006em; caret-color: var(--green);
+}
+.diff-pane { display: flex; flex-direction: column; flex: 1; }
+.diff-banner {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+  padding: 8px 20px; border-bottom: 1px solid var(--line); background: #f4f3eb;
+  font-size: .78rem; color: var(--muted);
+}
+.diff-stats { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.diff-stat-add { color: #1d5139; font-variant-numeric: tabular-nums; }
+.diff-stat-del { color: #8c2e24; font-variant-numeric: tabular-nums; }
+.diff-back-btn { padding: 2px 6px; font-size: .76rem; }
+.diff-surface { min-height: clamp(280px, 46vh, 520px); }
+.diff-del {
+  background: #f8e2dc; color: #8c2e24; text-decoration: line-through 1.5px;
+  border-radius: 3px; padding: 0 2px;
+}
+.diff-ins {
+  background: #dcece1; color: #1b4f37; text-decoration: none;
+  border-radius: 3px; padding: 0 2px;
 }
 .reading-surface { overflow-wrap: anywhere; }
 .placeholder { margin: 0; }

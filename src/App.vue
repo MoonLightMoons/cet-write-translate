@@ -4,6 +4,7 @@ import { MAX_ANSWER_LENGTH, MAX_PROMPT_LENGTH } from '../shared/practice.ts';
 import type { Judgment, PracticeDetail, PracticeSummary, ReviewReport } from '../shared/practice.ts';
 import { api } from './api.ts';
 import { copyText } from './clipboard.ts';
+import { diffAnswers } from './diff.ts';
 import { renderPrompt } from './markdown.ts';
 import { taskLabel } from './review-labels.ts';
 import PracticeTimer from './PracticeTimer.vue';
@@ -19,6 +20,10 @@ const current = shallowRef<PracticeDetail | null>(null);
 const prompt = ref('');
 const answer = ref('');
 const promptMode = ref<'edit' | 'preview'>('edit');
+const answerMode = ref<'edit' | 'diff'>('edit');
+const previousAnswer = ref<string | null>(null);
+const loadingPrevious = ref(false);
+const previousError = ref('');
 const busy = ref(false);
 const error = ref('');
 const reports = shallowRef<ReviewReport[]>([]);
@@ -57,6 +62,13 @@ const filteredPractices = computed(() => {
   return practices.value.filter((item) => item.title.toLowerCase().includes(query));
 });
 const round = (id: string) => `第 ${Number(id)} 轮`;
+const previousAttemptId = computed(() => {
+  const detail = current.value;
+  if (!detail) return undefined;
+  const index = detail.attempts.indexOf(detail.attempt.id);
+  return index > 0 ? detail.attempts[index - 1] : undefined;
+});
+const revisionDiff = computed(() => previousAnswer.value === null ? null : diffAnswers(previousAnswer.value, answer.value));
 const describe = (value: unknown) => value instanceof Error ? value.message : '无法访问本地练习室。';
 const activeReport = computed(() => {
   const report = reports.value.find(({ file }) => file === selectedReportFile.value);
@@ -90,8 +102,8 @@ watch([prompt, promptMode, activeReport], () => {
   }
 }, { flush: 'post' });
 
-watch([answer, activeReport], () => {
-  if (!activeReport.value) {
+watch([answer, answerMode, activeReport], () => {
+  if (!activeReport.value && answerMode.value === 'edit') {
     void nextTick(() => resizeTextarea(answerInput.value));
   }
 }, { flush: 'post' });
@@ -128,11 +140,37 @@ function beforeUnload(event: BeforeUnloadEvent) {
   if (dirty.value) event.preventDefault();
 }
 
+function resetPreviousDiff() {
+  answerMode.value = 'edit';
+  previousAnswer.value = null;
+  loadingPrevious.value = false;
+  previousError.value = '';
+}
+
+async function showPreviousDiff() {
+  const detail = current.value;
+  const prevId = previousAttemptId.value;
+  if (!detail || !prevId) return;
+  answerMode.value = 'diff';
+  if (previousAnswer.value !== null || loadingPrevious.value) return;
+  loadingPrevious.value = true;
+  previousError.value = '';
+  try {
+    const previous = await api.load(detail.id, prevId);
+    if (current.value === detail) previousAnswer.value = previous.attempt.answer;
+  } catch (value) {
+    if (current.value === detail) previousError.value = describe(value);
+  } finally {
+    if (current.value === detail) loadingPrevious.value = false;
+  }
+}
+
 function setPractice(detail: PracticeDetail) {
   current.value = detail;
   prompt.value = detail.attempt.prompt;
   answer.value = detail.attempt.answer;
   promptMode.value = 'preview';
+  resetPreviousDiff();
   resetReview();
   void refreshReview();
 }
@@ -207,6 +245,7 @@ async function newPractice() {
   prompt.value = '';
   answer.value = '';
   promptMode.value = 'edit';
+  resetPreviousDiff();
   resetReview();
   error.value = '';
   if (isDrawerMode.value) sidebar.value = false;
@@ -443,6 +482,12 @@ onUnmounted(() => {
                 <div class="pane-head">
                   <h2 id="answer-title">我的英文答案</h2>
                   <div class="pane-head-meta">
+                    <div v-if="previousAttemptId" class="segmented" role="group" aria-label="答案显示方式">
+                      <button type="button" :aria-pressed="answerMode === 'edit'" @click="answerMode = 'edit'">编辑</button>
+                      <button type="button" :aria-pressed="answerMode === 'diff'" @click="showPreviousDiff">
+                        对照{{ round(previousAttemptId) }}
+                      </button>
+                    </div>
                     <span class="word-count" title="四级作文建议 120–180 词，六级建议 150–200 词">
                       {{ words }} 词<template v-if="sentences"> · {{ sentences }} 句</template>
                     </span>
@@ -455,8 +500,28 @@ onUnmounted(() => {
                     </button>
                   </div>
                 </div>
-                <textarea ref="answerInput" v-model="answer" class="text-input answer-input" aria-labelledby="answer-title"
+                <textarea v-if="answerMode === 'edit'" ref="answerInput" v-model="answer" class="text-input answer-input" aria-labelledby="answer-title"
                   :maxlength="MAX_ANSWER_LENGTH" :disabled="busy" spellcheck="false" placeholder="在这里写下你的英文作答…"></textarea>
+                <div v-else class="diff-pane">
+                  <div class="diff-banner">
+                    <span v-if="loadingPrevious">正在加载{{ previousAttemptId ? round(previousAttemptId) : '上一轮' }}…</span>
+                    <span v-else-if="previousError" class="rail-error">{{ previousError }}</span>
+                    <span v-else-if="revisionDiff && !revisionDiff.changed">
+                      与{{ previousAttemptId ? round(previousAttemptId) : '上一轮' }}内容一致，暂无变动。
+                    </span>
+                    <span v-else-if="revisionDiff" class="diff-stats">
+                      较{{ previousAttemptId ? round(previousAttemptId) : '上一轮' }}：
+                      <strong class="diff-stat-add">+{{ revisionDiff.additions }} 处新增</strong>
+                      <strong class="diff-stat-del">-{{ revisionDiff.deletions }} 处删改</strong>
+                    </span>
+                    <button type="button" class="text-button diff-back-btn" @click="answerMode = 'edit'">返回编辑</button>
+                  </div>
+                  <div v-if="revisionDiff" class="reading-surface english-text diff-surface" lang="en"><template
+                      v-for="(segment, index) in revisionDiff.segments" :key="index"><del
+                        v-if="segment.type === 'delete'" class="diff-del">{{ segment.text }}</del><ins
+                        v-else-if="segment.type === 'insert'" class="diff-ins">{{ segment.text }}</ins><template
+                        v-else>{{ segment.text }}</template></template></div>
+                </div>
               </section>
             </div>
             <footer class="workspace-foot">
