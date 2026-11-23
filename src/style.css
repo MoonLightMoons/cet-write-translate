@@ -57,7 +57,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
   width: 32px; height: 32px; display: grid; place-items: center; flex: none; border-radius: 8px;
   transition: background-color var(--ease), border-color var(--ease), color var(--ease);
 }
-.icon-button { border: 1px solid var(--line-strong); background: var(--paper-soft); color: var(--muted); }
+.icon-button { padding: 0; border: 1px solid var(--line-strong); background: var(--paper-soft); color: var(--muted); }
 .icon-button:hover { border-color: var(--active-border); background: var(--active-bg); color: var(--green-strong); }
 .brand-icon { border: 1px solid var(--active-border); color: var(--green); background: var(--active-bg); }
 .brand-icon svg, .icon-button svg {
