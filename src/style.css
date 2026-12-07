@@ -532,6 +532,7 @@ html[data-panel-resizing="y"], html[data-panel-resizing="y"] * { cursor: row-res
 .markdown-content h3 { font-size: .95rem; }
 .markdown-content p { margin: 0 0 .85em; }
 .markdown-content a { color: var(--green); }
+.markdown-content img { max-width: 100%; height: auto; }
 .markdown-content ul, .markdown-content ol { padding-inline-start: 1.4rem; }
 .markdown-content blockquote {
   margin: .85em 0; padding: 6px 12px; border-left: 3px solid #9cb5a6; border-radius: 0 6px 6px 0;
