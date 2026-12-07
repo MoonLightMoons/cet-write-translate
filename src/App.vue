@@ -43,6 +43,7 @@ let reviewTimer: number | undefined;
 let mediaQuery: MediaQueryList | undefined;
 const promptInput = ref<HTMLTextAreaElement>();
 const answerInput = ref<HTMLTextAreaElement>();
+const importInput = ref<HTMLInputElement>();
 const confirmDialog = ref<HTMLDialogElement>();
 const modelDialog = ref<InstanceType<typeof ModelReviewDialog>>();
 const practiceTimer = ref<InstanceType<typeof PracticeTimer>>();
@@ -51,7 +52,9 @@ let resolveConfirm: ((choice: 'save' | 'discard' | 'cancel') => void) | undefine
 const dirty = computed(() => current.value
   ? prompt.value !== current.value.attempt.prompt || answer.value !== current.value.attempt.answer
   : Boolean(prompt.value || answer.value));
-const canSave = computed(() => !busy.value && dirty.value && Boolean(prompt.value.trim() && answer.value.trim()));
+const hasSavedAnswer = computed(() => Boolean(current.value?.attempt.answer.trim()));
+const canSave = computed(() => !busy.value && dirty.value && Boolean(prompt.value.trim()) &&
+  (!hasSavedAnswer.value || Boolean(answer.value.trim())));
 const title = computed(() => current.value?.title ?? '新建练习');
 const preview = computed(() => renderPrompt(prompt.value));
 const words = computed(() => answer.value.match(/[\p{Script=Latin}\p{N}]+(?:['’\u2010-][\p{Script=Latin}\p{N}]+)*/gu)?.length ?? 0);
@@ -205,7 +208,7 @@ function onModelReport(practice: PracticeDetail, report: ReviewReport, open: boo
 
 async function refreshReview(manual = false) {
   const detail = current.value;
-  if (!detail || fetchingReview === detail) return;
+  if (!detail?.attempt.answer.trim() || fetchingReview === detail) return;
   fetchingReview = detail;
   if (manual) checkingReview.value = true;
   const folder = detail.attempt.folder;
@@ -244,6 +247,53 @@ async function refreshReview(manual = false) {
 
 function checkVisible() {
   if (!document.hidden) void refreshReview();
+}
+
+async function importQuestions(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const files = Array.from(input.files ?? []);
+  input.value = '';
+  if (busy.value || !files.length) return;
+  error.value = '';
+  busy.value = true;
+  const failures: string[] = [];
+  let imported = 0;
+  let first: PracticeDetail | undefined;
+  try {
+    for (const file of files) {
+      try {
+        if (!/\.(md|txt)$/i.test(file.name)) throw new Error('仅支持 .md 和 .txt 文件');
+        if (file.size > MAX_PROMPT_LENGTH * 4 + 3) throw new Error('题面太长');
+        let text: string;
+        try {
+          text = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
+        } catch {
+          throw new Error('请使用 UTF-8 编码的文本文件');
+        }
+        if (!text.trim()) throw new Error('题面为空');
+        if (text.length > MAX_PROMPT_LENGTH) throw new Error('题面太长');
+        const detail = await api.save({ prompt: text, answer: '' });
+        first ??= detail;
+        imported++;
+      } catch (value) {
+        failures.push(`${file.name}：${describe(value)}`);
+      }
+    }
+    if (imported) {
+      searchQuery.value = '';
+      await refreshList();
+      if (first && !current.value && !dirty.value) {
+        practiceTimer.value?.switchRound(first.attempt.folder);
+        setPractice(first);
+      }
+      notify(`已导入 ${imported} 道题目`);
+    }
+  } catch (value) {
+    failures.push(describe(value));
+  } finally {
+    error.value = failures.length ? `导入失败：${failures.join('；')}` : '';
+    busy.value = false;
+  }
 }
 
 async function newPractice() {
@@ -294,7 +344,7 @@ async function save(): Promise<boolean> {
     practiceTimer.value?.switchRound(saved.attempt.folder, true);
     setPractice(saved);
     await refreshList();
-    notify(`已保存为${round(saved.attempt.id)}`);
+    notify(saved.attempt.answer.trim() ? `已保存为${round(saved.attempt.id)}` : '题目已保存');
     return true;
   } catch (value) {
     error.value = describe(value);
@@ -349,7 +399,7 @@ function onGlobalKey(event: KeyboardEvent) {
     } else if (!dirty.value) {
       notify('当前内容已保存，没有新的修改');
     } else {
-      notify('请先填写题面和英文答案再保存');
+      notify(!prompt.value.trim() ? '请先填写题面' : '请先填写英文答案');
     }
     return;
   }
@@ -400,6 +450,11 @@ onUnmounted(() => {
       <div class="sidebar-head">
         <h2>题目</h2>
         <div class="sidebar-head-actions">
+          <input ref="importInput" type="file" accept=".md,.txt" multiple hidden @change="importQuestions">
+          <button class="icon-button" type="button" title="导入题目 (.md, .txt)" aria-label="导入题目" :disabled="busy"
+            @click="importInput?.click()">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M4 15v5h16v-5"/></svg>
+          </button>
           <button class="icon-button" type="button" title="新建练习" aria-label="新建练习" :disabled="busy" @click="newPractice">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
           </button>
@@ -418,7 +473,8 @@ onUnmounted(() => {
           <button type="button" class="question-link" :aria-current="current?.id === item.id ? 'true' : undefined"
             :disabled="busy" :title="item.title" @click="load(item.id)">
             <span>{{ item.title }}</span>
-            <span v-if="item.attemptCount > 1" class="question-count">{{ item.attemptCount }} 轮</span>
+            <span v-if="item.attemptCount === 0" class="question-count">待作答</span>
+            <span v-else-if="item.attemptCount > 1" class="question-count">{{ item.attemptCount }} 轮</span>
           </button>
         </li>
       </ul>
@@ -449,7 +505,7 @@ onUnmounted(() => {
 
       <p v-if="error" class="message error" role="alert">{{ error }}</p>
       <div class="work-layout-container">
-        <div class="work-layout" :class="{ 'has-review-sidebar': current }">
+        <div class="work-layout" :class="{ 'has-review-sidebar': hasSavedAnswer }">
           <div class="editor-region">
             <ReviewPanel v-if="current && activeReport" :key="current.attempt.folder + '/' + activeReport.file"
               :prompt="current.attempt.prompt" :answer="current.attempt.answer" :review="activeReport.review"
@@ -526,7 +582,7 @@ onUnmounted(() => {
               </span>
             </footer>
           </div>
-          <ReviewSidebar v-if="current" :key="current.attempt.folder" :reports="reports" :active-report="activeReport"
+          <ReviewSidebar v-if="current && hasSavedAnswer" :key="current.attempt.folder" :reports="reports" :active-report="activeReport"
             :unavailable="reviewUnavailable" :selected-id="selectedAnnotationId" :active-filter="reviewFilter"
             :hovered-id="hoveredAnnotationId" :busy="busy"
             :dirty="dirty" :checking="checkingReview" :folder="current.attempt.folder"

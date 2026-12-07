@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -43,6 +43,46 @@ test('a revision creates its own immutable snapshot under the same question', as
   assert.equal((await store.detail(first.id, first.attempt.id)).attempt.answer, first.attempt.answer);
   assert.deepEqual(await store.list(), [{ id: first.id, title: 'A new title', attemptCount: 3 }]);
   assert.match(await readFile(join(store.root, 'AGENTS.md'), 'utf8'), /review\.json/);
+});
+
+test('imported questions with no answer become the first completed round when answered', async (t) => {
+  const store = await temporaryStore(t);
+  const id = '20261207-a1b2c3d4e5f6';
+  const folder = join(store.root, id, '000001');
+  await mkdir(folder, { recursive: true });
+  await writeFile(join(folder, 'prompt.md'), '# 中文题目\n\n请翻译。');
+  await writeFile(join(folder, 'answer.txt'), '');
+  const external = await store.detail(id);
+  assert.equal(external.attempt.answer, '');
+  assert.deepEqual(await store.list(), [{ id, title: '中文题目', attemptCount: 0 }]);
+
+  const url = await listen(t, makeHttpServer({ store, dist: store.root, async openFolder() {} }).server);
+  const post = (path: string, body: object) => fetch(url + path, {
+    method: 'POST', headers: { origin: url, 'content-type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const imported = await post('/api/practices', { prompt: '# Imported essay', answer: '' });
+  assert.equal(imported.status, 201);
+  const pending = await imported.json();
+  assert.equal(pending.attempt.answer, '');
+  assert.deepEqual(await readFile(join(pending.attempt.folder, 'answer.txt'), 'utf8'), '');
+  assert.equal((await store.list()).find((entry) => entry.id === pending.id)?.attemptCount, 0);
+  const reviewPath = `/api/practices/${pending.id}/000001/model-review`;
+  const blocked = await post(reviewPath, {});
+  assert.equal(blocked.status, 400);
+  assert.match((await blocked.json()).message, /先保存英文答案/);
+
+  const updated = await store.save({ practiceId: pending.id, prompt: '# Revised prompt', answer: '  ' });
+  assert.deepEqual(updated.attempts, ['000001']);
+  assert.equal(updated.attempt.answer, '');
+  const completed = await store.save({ practiceId: pending.id, prompt: updated.attempt.prompt, answer: 'My first answer.' });
+  assert.deepEqual(completed.attempts, ['000001']);
+  assert.equal(completed.attempt.folder, pending.attempt.folder);
+  assert.equal(completed.attempt.answer, 'My first answer.');
+  assert.equal((await store.list()).find((entry) => entry.id === pending.id)?.attemptCount, 1);
+  await assert.rejects(store.save({ practiceId: pending.id, prompt: '题面', answer: '' }), /请填写英文答案/);
+  const revised = await store.save({ practiceId: pending.id, prompt: updated.attempt.prompt, answer: 'My revised answer.' });
+  assert.deepEqual(revised.attempts, ['000001', '000002']);
+  assert.equal((await store.detail(pending.id, '000001')).attempt.answer, 'My first answer.');
 });
 
 test('review files can arrive independently and are validated for that attempt', async (t) => {

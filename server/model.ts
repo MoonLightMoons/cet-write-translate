@@ -111,6 +111,7 @@ export async function listModels(input: unknown): Promise<string[]> {
 }
 
 export async function reviewWithModel(input: unknown, { prompt, answer }: PracticeDetail['attempt']): Promise<Review> {
+  if (!answer.trim()) throw new PracticeError('请先保存英文答案，再进行批改。', 400);
   const provider = connection(input);
   const { model } = input as Partial<ModelReviewRequest>;
   if (!isModelId(model)) throw new PracticeError('请选择或填写有效的模型 ID。', 400);

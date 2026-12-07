@@ -117,7 +117,9 @@ export class PracticeStore {
         if (!latest) return null;
         const path = join(folder, latest, 'prompt.md');
         const prompt = await readText(path, maxOriginalBytes);
-        return { id: name, title: practiceTitle(prompt), attemptCount: attempts.length, time: (await lstat(path)).mtimeMs };
+        const waiting = attempts.length === 1 && latest === '000001' &&
+          !(await readText(join(folder, latest, 'answer.txt'), maxOriginalBytes)).trim();
+        return { id: name, title: practiceTitle(prompt), attemptCount: waiting ? 0 : attempts.length, time: (await lstat(path)).mtimeMs };
       } catch (error) {
         if (missing(error) || (error instanceof PracticeError && error.status === 404)) return null;
         throw error;
@@ -151,7 +153,7 @@ export class PracticeStore {
         (input.practiceId !== undefined && typeof input.practiceId !== 'string')) {
       throw new PracticeError('请提供题面和英文答案。', 400);
     }
-    if (!input.prompt.trim() || !input.answer.trim()) throw new PracticeError('题面和英文答案都需要填写。', 400);
+    if (!input.prompt.trim()) throw new PracticeError('请填写题面。', 400);
     if (input.prompt.length > MAX_PROMPT_LENGTH || input.answer.length > MAX_ANSWER_LENGTH) {
       throw new PracticeError('题面或答案太长。', 400);
     }
@@ -162,14 +164,29 @@ export class PracticeStore {
     let temp: string | undefined;
     let saved = false;
     try {
-      const previous = (await this.attempts(parent)).at(-1);
+      const attempts = await this.attempts(parent);
+      const previous = attempts.at(-1);
+      const waiting = attempts.length === 1 && previous === '000001' &&
+        !(await readText(join(parent, previous, 'answer.txt'), maxOriginalBytes)).trim();
+      if (!newQuestion && !waiting && !input.answer.trim()) {
+        throw new PracticeError('请填写英文答案。', 400);
+      }
       const next = Number(previous ?? 0) + 1;
-      if (next > 999_999) throw new PracticeError('这道题的作答轮数已达到上限。', 409);
-      const attemptId = String(next).padStart(6, '0');
+      if (!waiting && next > 999_999) throw new PracticeError('这道题的作答轮数已达到上限。', 409);
+      const attemptId = waiting ? '000001' : String(next).padStart(6, '0');
       temp = await mkdtemp(join(parent, '.saving-'));
       await writeFile(join(temp, 'prompt.md'), input.prompt, { flag: 'wx' });
-      await writeFile(join(temp, 'answer.txt'), input.answer, { flag: 'wx' });
-      await rename(temp, join(parent, attemptId));
+      await writeFile(join(temp, 'answer.txt'), input.answer.trim() ? input.answer : '', { flag: 'wx' });
+      if (waiting) {
+        // The first round is a mutable question draft until an answer is saved.
+        // Commit the answer last so an interrupted save still leaves an unattempted question.
+        const folder = join(parent, attemptId);
+        await rename(join(temp, 'prompt.md'), join(folder, 'prompt.md'));
+        await rename(join(temp, 'answer.txt'), join(folder, 'answer.txt'));
+        await rmdir(temp);
+      } else {
+        await rename(temp, join(parent, attemptId));
+      }
       saved = true;
       return await this.detail(id, attemptId);
     } finally {
