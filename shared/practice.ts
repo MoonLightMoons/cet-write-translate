@@ -7,6 +7,13 @@ export interface PracticeSummary {
   attemptCount: number;
 }
 
+export type QuestionSortMode = 'recent' | 'title' | 'manual';
+
+export interface QuestionOrder {
+  mode: QuestionSortMode;
+  ids: string[];
+}
+
 export interface SavePractice {
   practiceId?: string;
   prompt: string;

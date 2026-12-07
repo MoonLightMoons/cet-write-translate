@@ -1,4 +1,4 @@
-import type { ModelConnection, ModelReviewRequest, PracticeDetail, PracticeSummary, ReviewReport, SavePractice } from '../shared/practice.ts';
+import type { ModelConnection, ModelReviewRequest, PracticeDetail, PracticeSummary, QuestionOrder, ReviewReport, SavePractice } from '../shared/practice.ts';
 
 const base = '/api/practices';
 const practiceUrl = (id: string, attempt?: string) => `${base}/${encodeURIComponent(id)}${attempt ? '/' + encodeURIComponent(attempt) : ''}`;
@@ -17,6 +17,8 @@ async function request<T>(path: string, body?: object): Promise<T> {
 
 export const api = {
   list: () => request<PracticeSummary[]>(base),
+  order: () => request<QuestionOrder>('/api/question-order'),
+  setOrder: (input: QuestionOrder) => request<QuestionOrder>('/api/question-order', input),
   load: (id: string, attempt?: string) => request<PracticeDetail>(practiceUrl(id, attempt)),
   save: (input: SavePractice) => request<PracticeDetail>(base, input),
   remove: (id: string) => request<{ ok: true }>(practiceUrl(id) + '/delete', {}),

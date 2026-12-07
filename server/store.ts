@@ -4,7 +4,7 @@ import { copyFile, lstat, mkdir, mkdtemp, open, readdir, rename, rmdir, unlink, 
 import { join, resolve } from 'node:path';
 import MarkdownIt from 'markdown-it';
 import { MAX_ANSWER_LENGTH, MAX_PROMPT_LENGTH } from '../shared/practice.ts';
-import type { PracticeDetail, PracticeSummary, Review, ReviewReport, ReviewState, SavePractice } from '../shared/practice.ts';
+import type { PracticeDetail, PracticeSummary, QuestionOrder, Review, ReviewReport, ReviewState, SavePractice } from '../shared/practice.ts';
 import { parseReview } from './review.ts';
 
 const questionPattern = /^\d{8}-[a-f0-9]{12}$/;
@@ -14,6 +14,15 @@ const namedReviewPattern = /^review\.([\p{L}\p{N}][\p{L}\p{M}\p{N}_-]{0,63})\.js
 const markdown = new MarkdownIt({ html: false });
 const maxOriginalBytes = 160_000;
 const maxReviewBytes = 768_000;
+const orderFile = 'question-order.json';
+const maxOrderBytes = 512_000;
+
+function validOrder(value: unknown): value is QuestionOrder {
+  if (!value || typeof value !== 'object') return false;
+  const { mode, ids } = value as Partial<QuestionOrder>;
+  return (mode === 'recent' || mode === 'title' || mode === 'manual') && Array.isArray(ids) &&
+    ids.every((id) => typeof id === 'string' && questionPattern.test(id)) && new Set(ids).size === ids.length;
+}
 
 export class PracticeError extends Error {
   readonly status: number;
@@ -125,8 +134,45 @@ export class PracticeStore {
         throw error;
       }
     }));
-    return entries.filter((entry) => entry !== null).sort((a, b) => b.time - a.time || b.id.localeCompare(a.id))
+    const order = await this.order();
+    const ranks = new Map(order.ids.map((id, index) => [id, index]));
+    const byRecent = (a: NonNullable<(typeof entries)[number]>, b: NonNullable<(typeof entries)[number]>) =>
+      b.time - a.time || b.id.localeCompare(a.id);
+    return entries.filter((entry) => entry !== null).sort((a, b) => {
+      if (order.mode === 'title') return a.title.localeCompare(b.title, 'zh-CN', { numeric: true }) || byRecent(a, b);
+      if (order.mode === 'manual') {
+        return (ranks.get(a.id) ?? Infinity) - (ranks.get(b.id) ?? Infinity) || a.id.localeCompare(b.id);
+      }
+      return byRecent(a, b);
+    })
       .map(({ id, title, attemptCount }) => ({ id, title, attemptCount }));
+  }
+
+  async order(): Promise<QuestionOrder> {
+    try {
+      const data: unknown = JSON.parse(await readText(join(this.root, orderFile), maxOrderBytes));
+      if (validOrder(data)) return data;
+    } catch {
+      // A missing or unreadable preference must not hide the questions.
+    }
+    return { mode: 'recent', ids: [] };
+  }
+
+  setOrder(input: unknown): Promise<QuestionOrder> {
+    return this.enqueueWrite(async () => {
+      if (!validOrder(input)) throw new PracticeError('题目排序格式无效。', 400);
+      const order = { mode: input.mode, ids: input.ids };
+      const text = JSON.stringify(order, null, 2) + '\n';
+      if (Buffer.byteLength(text) > maxOrderBytes) throw new PracticeError('题目排序数据过大。', 400);
+      const temp = join(this.root, `.question-order-${randomUUID()}.tmp`);
+      try {
+        await writeFile(temp, text, { flag: 'wx' });
+        await rename(temp, join(this.root, orderFile));
+      } finally {
+        await unlink(temp).catch(() => undefined);
+      }
+      return order;
+    });
   }
 
   async detail(id: string, attemptId?: string): Promise<PracticeDetail> {

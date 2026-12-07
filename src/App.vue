@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { MAX_ANSWER_LENGTH, MAX_PROMPT_LENGTH } from '../shared/practice.ts';
-import type { Judgment, PracticeDetail, PracticeSummary, ReviewReport } from '../shared/practice.ts';
+import type { Judgment, PracticeDetail, PracticeSummary, QuestionOrder, QuestionSortMode, ReviewReport } from '../shared/practice.ts';
 import { api } from './api.ts';
 import { copyText } from './clipboard.ts';
 import { diffAnswers } from './diff.ts';
@@ -9,6 +9,7 @@ import { renderPrompt } from './markdown.ts';
 import ModelReviewDialog from './ModelReviewDialog.vue';
 import PracticeTimer from './PracticeTimer.vue';
 import QuestionActions from './QuestionActions.vue';
+import QuestionSort from './QuestionSort.vue';
 import ReviewPanel from './ReviewPanel.vue';
 import ReviewSidebar from './ReviewSidebar.vue';
 import RoundSelect from './RoundSelect.vue';
@@ -17,7 +18,10 @@ const drawerQuery = () => window.matchMedia('(max-width: 820px)');
 const isDrawerMode = ref(drawerQuery().matches);
 const sidebar = ref(!isDrawerMode.value);
 const practices = ref<PracticeSummary[]>([]);
+const questionOrder = ref<QuestionOrder>({ mode: 'recent', ids: [] });
 const searchQuery = ref('');
+const draggingId = ref('');
+const dropTarget = ref<{ id: string; after: boolean }>();
 const current = shallowRef<PracticeDetail | null>(null);
 const prompt = ref('');
 const answer = ref('');
@@ -71,6 +75,8 @@ const filteredPractices = computed(() => {
   if (!query) return practices.value;
   return practices.value.filter((item) => item.title.toLowerCase().includes(query));
 });
+const canReorder = computed(() => questionOrder.value.mode === 'manual' && !searchQuery.value.trim() &&
+  !busy.value && practices.value.length > 1);
 const round = (id: string) => `第 ${Number(id)} 轮`;
 const previousAttemptId = computed(() => {
   const detail = current.value;
@@ -112,7 +118,84 @@ watch([answer, answerMode, activeReport], () => {
 }, { flush: 'post' });
 
 async function refreshList() {
-  practices.value = await api.list();
+  const [items, order] = await Promise.all([api.list(), api.order()]);
+  practices.value = items;
+  questionOrder.value = order;
+}
+
+async function persistOrder(order: QuestionOrder) {
+  if (busy.value) return;
+  busy.value = true;
+  error.value = '';
+  try {
+    questionOrder.value = await api.setOrder(order);
+    await refreshList();
+  } catch (value) {
+    error.value = describe(value);
+  } finally {
+    busy.value = false;
+  }
+}
+
+function changeSort(mode: QuestionSortMode) {
+  if (mode === questionOrder.value.mode) return;
+  const previous = questionOrder.value.ids;
+  const ids = mode === 'manual' && !previous.length ? practices.value.map(({ id }) => id) : previous;
+  void persistOrder({ mode, ids });
+}
+
+function moveQuestion(source: string, target: string, after: boolean) {
+  if (!canReorder.value || source === target) return;
+  const original = practices.value.map(({ id }) => id);
+  const ids = original.filter((id) => id !== source);
+  const targetIndex = ids.indexOf(target);
+  if (!original.includes(source) || targetIndex < 0) return;
+  ids.splice(targetIndex + (after ? 1 : 0), 0, source);
+  if (ids.some((id, index) => id !== original[index])) void persistOrder({ mode: 'manual', ids });
+}
+
+function moveBy(id: string, direction: -1 | 1) {
+  const index = practices.value.findIndex((item) => item.id === id);
+  const target = practices.value[index + direction];
+  if (index >= 0 && target) moveQuestion(id, target.id, direction === 1);
+}
+
+function startDrag(event: DragEvent, id: string) {
+  if (!canReorder.value || !event.dataTransfer) {
+    event.preventDefault();
+    return;
+  }
+  draggingId.value = id;
+  event.dataTransfer.effectAllowed = 'move';
+  event.dataTransfer.setData('text/plain', id);
+}
+
+function dragOver(event: DragEvent, id: string) {
+  if (!canReorder.value || !draggingId.value || draggingId.value === id) return;
+  event.preventDefault();
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+  const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+  dropTarget.value = { id, after: event.clientY >= rect.top + rect.height / 2 };
+}
+
+function leaveDrag(event: DragEvent, id: string) {
+  if (dropTarget.value?.id === id &&
+      !(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) dropTarget.value = undefined;
+}
+
+function endDrag() {
+  draggingId.value = '';
+  dropTarget.value = undefined;
+}
+
+function dropQuestion(event: DragEvent, id: string) {
+  if (!canReorder.value || !draggingId.value) return;
+  event.preventDefault();
+  const source = draggingId.value;
+  const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+  const after = event.clientY >= rect.top + rect.height / 2;
+  endDrag();
+  moveQuestion(source, id, after);
 }
 
 function settleConfirm(choice: 'save' | 'discard' | 'cancel') {
@@ -486,6 +569,7 @@ onUnmounted(() => {
       <div class="sidebar-head">
         <h2>题目</h2>
         <div class="sidebar-head-actions">
+          <QuestionSort :mode="questionOrder.mode" :disabled="busy" @select="changeSort" />
           <input ref="importInput" type="file" accept=".md,.txt" multiple hidden @change="importQuestions">
           <button class="icon-button" type="button" title="导入题目 (.md, .txt)" aria-label="导入题目" :disabled="busy"
             @click="importInput?.click()">
@@ -505,14 +589,21 @@ onUnmounted(() => {
       <p v-if="practices.length === 0" class="sidebar-empty">暂无题目</p>
       <p v-else-if="filteredPractices.length === 0" class="sidebar-empty">没有匹配的题目</p>
       <ul v-else class="questions">
-        <li v-for="item in filteredPractices" :key="item.id" class="question-row">
+        <li v-for="(item, index) in filteredPractices" :key="item.id" class="question-row"
+          :draggable="canReorder"
+          :class="{ 'is-dragging': draggingId === item.id, 'drop-before': dropTarget?.id === item.id && !dropTarget.after,
+            'drop-after': dropTarget?.id === item.id && dropTarget.after }"
+          @dragstart="startDrag($event, item.id)" @dragover="dragOver($event, item.id)" @dragleave="leaveDrag($event, item.id)"
+          @drop="dropQuestion($event, item.id)" @dragend="endDrag">
           <button type="button" class="question-link" :aria-current="current?.id === item.id ? 'true' : undefined"
             :disabled="busy" :title="item.title" @click="load(item.id)">
             <span>{{ item.title }}</span>
             <span v-if="item.attemptCount === 0" class="question-count">待作答</span>
             <span v-else-if="item.attemptCount > 1" class="question-count">{{ item.attemptCount }} 轮</span>
           </button>
-          <QuestionActions :title="item.title" :disabled="busy" @remove="requestDelete(item)" />
+          <QuestionActions :title="item.title" :disabled="busy" :manual="questionOrder.mode === 'manual'"
+            :can-move-up="canReorder && index > 0" :can-move-down="canReorder && index < filteredPractices.length - 1"
+            @remove="requestDelete(item)" @move="moveBy(item.id, $event)" />
         </li>
       </ul>
     </aside>

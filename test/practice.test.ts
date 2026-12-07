@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -140,6 +140,40 @@ test('deleting a question moves every round and review to a recoverable director
   assert.equal(await readFile(join(recovered, '000002', 'answer.txt'), 'utf8'), second.attempt.answer);
   assert.equal((await remove(url)).status, 404);
   await assert.rejects(store.remove('../'), /找不到这道题/);
+});
+
+test('question sorting persists across restarts and keeps new questions after the manual order', async (t) => {
+  const store = await temporaryStore(t);
+  const b = await store.save({ prompt: '# B', answer: 'Answer B.' });
+  const a = await store.save({ prompt: '# A', answer: '' });
+  const c = await store.save({ prompt: '# C', answer: 'Answer C.' });
+  await utimes(join(b.attempt.folder, 'prompt.md'), 30, 30);
+  await utimes(join(a.attempt.folder, 'prompt.md'), 10, 10);
+  await utimes(join(c.attempt.folder, 'prompt.md'), 20, 20);
+  const ids = async (source = store) => (await source.list()).map((item) => item.id);
+  assert.deepEqual(await ids(), [b.id, c.id, a.id]);
+  const url = await listen(t, makeHttpServer({ store, dist: store.root, async openFolder() {} }).server);
+  const endpoint = `${url}/api/question-order`;
+  const setOrder = (body: object, origin = url) => fetch(endpoint, {
+    method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(body),
+  });
+  assert.equal((await setOrder({ mode: 'title', ids: [] }, 'https://example.com')).status, 403);
+  assert.equal((await setOrder({ mode: 'invalid', ids: [] })).status, 400);
+  assert.equal((await setOrder({ mode: 'manual', ids: [a.id, a.id] })).status, 400);
+  assert.equal((await setOrder({ mode: 'title', ids: [] })).status, 200);
+  assert.deepEqual(await ids(), [a.id, b.id, c.id]);
+  const manual = { mode: 'manual', ids: [c.id, a.id, b.id] };
+  assert.equal((await setOrder(manual)).status, 200);
+  assert.deepEqual(await (await fetch(endpoint)).json(), manual);
+  assert.deepEqual(await ids(new PracticeStore(store.root)), manual.ids);
+  const d = await store.save({ prompt: '# D', answer: '' });
+  await store.save({ practiceId: c.id, prompt: '# C edited', answer: 'Revised.' });
+  assert.deepEqual(await ids(), [...manual.ids, d.id]);
+  await store.remove(a.id);
+  assert.deepEqual(await ids(), [c.id, b.id, d.id]);
+  assert.equal((await setOrder({ ...manual, mode: 'recent' })).status, 200);
+  assert.equal((await setOrder(manual)).status, 200);
+  assert.deepEqual(await ids(), [c.id, b.id, d.id]);
 });
 
 test('HTTP cannot save from another origin or read arbitrary disk paths', async (t) => {
