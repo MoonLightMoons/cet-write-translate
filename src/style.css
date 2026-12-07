@@ -358,12 +358,25 @@ html[data-panel-resizing="y"], html[data-panel-resizing="y"] * { cursor: row-res
 .work-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
 .review-region { display: flex; flex-direction: column; min-width: 0; }
 .review-sidebar { display: grid; gap: 10px; min-width: 0; min-height: 0; flex: 1; align-content: start; }
-.resized-review .review-region {
-  height: var(--review-height); border-radius: 10px;
-  background: color-mix(in srgb, var(--paper-soft) 55%, var(--canvas));
-  box-shadow: inset 0 0 0 1px var(--line);
+.resized-review .review-region { height: var(--review-height); }
+.resized-review .review-sidebar {
+  display: flex; flex-direction: column; overflow-y: auto; scrollbar-width: thin;
 }
-.resized-review .review-sidebar { overflow-y: auto; scrollbar-width: thin; }
+.resized-review .rail-card { flex: 0 0 auto; }
+.resized-review .report-card, .resized-review .annotation-list {
+  display: flex; flex-direction: column; min-height: 0;
+}
+.resized-review .report-card { flex: 1 0 auto; }
+.resized-review .report-card:has(.review-reports) { flex-basis: 150px; }
+.resized-review .review-sidebar:has(.annotation-list) .report-card {
+  flex: 0 0 auto; max-height: max(150px, 42%);
+}
+.resized-review .annotation-list { flex: 1 0 132px; }
+.resized-review .report-card > :not(.review-reports),
+.resized-review .annotation-list > .rail-heading { flex-shrink: 0; }
+.resized-review .review-reports, .resized-review .annotation-content {
+  flex: 1; min-height: 0; align-content: start; overflow-y: auto; scrollbar-width: thin;
+}
 .rail-card {
   min-width: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--paper-soft); padding: 11px 12px;
 }
@@ -426,6 +439,11 @@ html[data-panel-resizing="y"], html[data-panel-resizing="y"] * { cursor: row-res
   .rail-return { display: none; }
   .annotation-list:not(.is-compact-open) .annotation-list-body { display: none; }
   .annotation-list ul { max-height: 220px; overflow-y: auto; }
+  .resized-review .annotation-list ul { max-height: none; overflow: visible; }
+  .resized-review .annotation-list:not(.is-compact-open) { flex: 0 0 auto; }
+  .resized-review .review-sidebar:has(.annotation-list:not(.is-compact-open)) .report-card {
+    flex: 1 0 150px; max-height: none;
+  }
 }
 
 .editor-grid {

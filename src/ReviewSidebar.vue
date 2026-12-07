@@ -57,7 +57,7 @@ function toggleSelect(id: string) {
 
 <template>
   <aside class="review-sidebar" aria-label="批改侧栏">
-    <section class="rail-card" aria-labelledby="rail-title">
+    <section class="rail-card report-card" aria-labelledby="rail-title">
       <div class="rail-heading">
         <h2 id="rail-title">批改报告</h2>
         <div class="rail-heading-end">
@@ -131,24 +131,26 @@ function toggleSelect(id: string) {
             @click="compactListOpen = !compactListOpen">{{ compactListOpen ? '收起' : '展开' }}</button>
         </div>
       </div>
-      <div id="review-fallback"></div>
-      <div ref="listContainer" class="annotation-list-body">
-        <p v-if="!listed.length" class="rail-note">暂无此类批注。</p>
-        <ul v-else @pointerleave="emit('hover', '')">
-          <li v-for="annotation in listed" :key="annotation.id">
-            <button type="button" class="annotation-list-button"
-              :class="{ 'is-hovered': hoveredId === annotation.id && selectedId !== annotation.id }"
-              :aria-pressed="selectedId === annotation.id"
-              :data-review-item="annotation.id" :disabled="busy"
-              @click="toggleSelect(annotation.id)"
-              @pointerenter="emit('hover', annotation.id)"
-              @focus="emit('hover', annotation.id)"
-              @blur="emit('hover', '')">
-              <span class="judgment" :class="'tone-' + annotation.judgment">{{ kindLabel[annotation.kind] }}</span>
-              <span class="annotation-excerpt">{{ annotation.note }}</span>
-            </button>
-          </li>
-        </ul>
+      <div class="annotation-content">
+        <div id="review-fallback"></div>
+        <div ref="listContainer" class="annotation-list-body">
+          <p v-if="!listed.length" class="rail-note">暂无此类批注。</p>
+          <ul v-else @pointerleave="emit('hover', '')">
+            <li v-for="annotation in listed" :key="annotation.id">
+              <button type="button" class="annotation-list-button"
+                :class="{ 'is-hovered': hoveredId === annotation.id && selectedId !== annotation.id }"
+                :aria-pressed="selectedId === annotation.id"
+                :data-review-item="annotation.id" :disabled="busy"
+                @click="toggleSelect(annotation.id)"
+                @pointerenter="emit('hover', annotation.id)"
+                @focus="emit('hover', annotation.id)"
+                @blur="emit('hover', '')">
+                <span class="judgment" :class="'tone-' + annotation.judgment">{{ kindLabel[annotation.kind] }}</span>
+                <span class="annotation-excerpt">{{ annotation.note }}</span>
+              </button>
+            </li>
+          </ul>
+        </div>
       </div>
     </section>
   </aside>
