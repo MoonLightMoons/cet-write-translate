@@ -8,6 +8,7 @@ import { diffAnswers } from './diff.ts';
 import { renderPrompt } from './markdown.ts';
 import ModelReviewDialog from './ModelReviewDialog.vue';
 import PracticeTimer from './PracticeTimer.vue';
+import QuestionActions from './QuestionActions.vue';
 import ReviewPanel from './ReviewPanel.vue';
 import ReviewSidebar from './ReviewSidebar.vue';
 import RoundSelect from './RoundSelect.vue';
@@ -45,6 +46,8 @@ const promptInput = ref<HTMLTextAreaElement>();
 const answerInput = ref<HTMLTextAreaElement>();
 const importInput = ref<HTMLInputElement>();
 const confirmDialog = ref<HTMLDialogElement>();
+const deleteDialog = ref<HTMLDialogElement>();
+const pendingDelete = shallowRef<PracticeSummary>();
 const modelDialog = ref<InstanceType<typeof ModelReviewDialog>>();
 const practiceTimer = ref<InstanceType<typeof PracticeTimer>>();
 let resolveConfirm: ((choice: 'save' | 'discard' | 'cancel') => void) | undefined;
@@ -296,8 +299,7 @@ async function importQuestions(event: Event) {
   }
 }
 
-async function newPractice() {
-  if (busy.value || !(await guard())) return;
+function clearWorkspace() {
   practiceTimer.value?.switchRound();
   current.value = null;
   prompt.value = '';
@@ -306,9 +308,43 @@ async function newPractice() {
   resetPreviousDiff();
   resetReview();
   error.value = '';
+}
+
+async function newPractice() {
+  if (busy.value || !(await guard())) return;
+  clearWorkspace();
   if (isDrawerMode.value) sidebar.value = false;
   await nextTick();
   promptInput.value?.focus();
+}
+
+function requestDelete(item: PracticeSummary) {
+  if (busy.value) return;
+  pendingDelete.value = item;
+  deleteDialog.value?.showModal();
+}
+
+function cancelDelete() {
+  deleteDialog.value?.close();
+  pendingDelete.value = undefined;
+}
+
+async function removeQuestion() {
+  const item = pendingDelete.value;
+  if (!item || busy.value) return;
+  cancelDelete();
+  busy.value = true;
+  error.value = '';
+  try {
+    await api.remove(item.id);
+    practices.value = practices.value.filter(({ id }) => id !== item.id);
+    if (current.value?.id === item.id) clearWorkspace();
+    notify('题目已移入回收目录');
+  } catch (value) {
+    error.value = describe(value);
+  } finally {
+    busy.value = false;
+  }
 }
 
 async function load(id: string, attempt?: string) {
@@ -469,13 +505,14 @@ onUnmounted(() => {
       <p v-if="practices.length === 0" class="sidebar-empty">暂无题目</p>
       <p v-else-if="filteredPractices.length === 0" class="sidebar-empty">没有匹配的题目</p>
       <ul v-else class="questions">
-        <li v-for="item in filteredPractices" :key="item.id">
+        <li v-for="item in filteredPractices" :key="item.id" class="question-row">
           <button type="button" class="question-link" :aria-current="current?.id === item.id ? 'true' : undefined"
             :disabled="busy" :title="item.title" @click="load(item.id)">
             <span>{{ item.title }}</span>
             <span v-if="item.attemptCount === 0" class="question-count">待作答</span>
             <span v-else-if="item.attemptCount > 1" class="question-count">{{ item.attemptCount }} 轮</span>
           </button>
+          <QuestionActions :title="item.title" :disabled="busy" @remove="requestDelete(item)" />
         </li>
       </ul>
     </aside>
@@ -603,6 +640,19 @@ onUnmounted(() => {
         <button type="button" class="control" @click="settleConfirm('cancel')">继续编辑</button>
         <button type="button" class="control danger-outline" @click="settleConfirm('discard')">放弃修改</button>
         <button v-if="canSave" type="button" class="control primary" @click="settleConfirm('save')">保存并继续</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog ref="deleteDialog" class="confirm-dialog" aria-labelledby="delete-title"
+    @cancel.prevent="cancelDelete" @click.self="cancelDelete" @keydown.stop>
+    <div class="confirm-box">
+      <h2 id="delete-title">删除题目？</h2>
+      <p>「{{ pendingDelete?.title }}」及其所有作答、批改将移入回收目录。</p>
+      <p v-if="pendingDelete?.id === current?.id && dirty">当前未保存的修改将丢失。</p>
+      <div class="confirm-actions">
+        <button class="control" type="button" autofocus @click="cancelDelete">取消</button>
+        <button class="control danger-outline" type="button" @click="removeQuestion">删除</button>
       </div>
     </div>
   </dialog>

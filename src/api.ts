@@ -19,6 +19,7 @@ export const api = {
   list: () => request<PracticeSummary[]>(base),
   load: (id: string, attempt?: string) => request<PracticeDetail>(practiceUrl(id, attempt)),
   save: (input: SavePractice) => request<PracticeDetail>(base, input),
+  remove: (id: string) => request<{ ok: true }>(practiceUrl(id) + '/delete', {}),
   reviews: (id: string, attempt: string) => request<ReviewReport[]>(practiceUrl(id, attempt) + '/reviews'),
   models: (input: ModelConnection) => request<string[]>('/api/models', input),
   modelReview: (id: string, attempt: string, input: ModelReviewRequest) =>

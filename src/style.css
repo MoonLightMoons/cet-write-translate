@@ -157,6 +157,28 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
 .question-link > span:first-child { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .question-count { flex: none; color: var(--muted); font-size: .7rem; font-weight: 500; font-variant-numeric: tabular-nums; }
 .question-link[aria-current] .question-count { color: var(--green); font-weight: 600; }
+.question-row { display: flex; align-items: center; gap: 2px; }
+.question-row > .question-link { flex: 1 1 auto; min-width: 0; }
+.question-actions-trigger {
+  flex: none; width: 24px; height: 24px; padding: 0; display: grid; place-items: center;
+  border: 0; border-radius: 6px; background: transparent; color: var(--muted); opacity: 0;
+}
+.question-actions-trigger svg { width: 16px; height: 16px; fill: currentColor; }
+.question-row:hover .question-actions-trigger, .question-row:focus-within .question-actions-trigger,
+.question-row:has([aria-current]) .question-actions-trigger, .question-actions-trigger[data-state="open"] { opacity: 1; }
+.question-actions-trigger:hover, .question-actions-trigger[data-state="open"] { background: var(--active-bg); color: var(--green-strong); }
+@media (hover: none) { .question-actions-trigger { opacity: 1; } }
+.question-menu {
+  z-index: 40; min-width: 130px; padding: 4px; border: 1px solid var(--line-strong); border-radius: 9px;
+  background: var(--paper); color: var(--ink); box-shadow: 0 8px 22px #14221b21, 0 2px 5px #14221b12;
+}
+.question-menu-item {
+  display: flex; align-items: center; gap: 6px; padding: 7px 10px; border-radius: 5px;
+  font-size: .8rem; white-space: nowrap; cursor: pointer; outline: none;
+}
+.question-menu-item[data-highlighted] { background: var(--active-bg); color: var(--green-strong); }
+.question-menu-item.danger { color: #8c2e24; }
+.question-menu-item.danger[data-highlighted] { background: #fdeee9; }
 
 .workspace { min-width: 0; width: 100%; max-width: 1520px; margin: 0 auto; padding: 22px clamp(16px, 3vw, 48px) 28px; }
 .workspace-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px 20px; margin-bottom: 18px; }

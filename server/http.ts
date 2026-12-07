@@ -92,6 +92,11 @@ export function makeHttpServer({ store, dist, openFolder, onError }: HttpOptions
       if (parts[0] === 'practices') {
         if (parts.length === 1 && req.method === 'GET') return sendJson(res, 200, await store.list());
         if (parts.length === 1 && req.method === 'POST') return sendJson(res, 201, await store.save(await jsonBody(req) as SavePractice));
+        if (parts.length === 3 && parts[2] === 'delete' && req.method === 'POST') {
+          req.resume();
+          await store.remove(parts[1]);
+          return sendJson(res, 200, { ok: true });
+        }
         if ((parts.length === 2 || parts.length === 3) && req.method === 'GET') {
           return sendJson(res, 200, await store.detail(parts[1], parts[2]));
         }

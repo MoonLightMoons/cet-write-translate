@@ -142,10 +142,31 @@ export class PracticeStore {
     return { id, title: practiceTitle(prompt), attempts, attempt: { id: selected, prompt, answer, folder } };
   }
 
-  save(input: SavePractice): Promise<PracticeDetail> {
-    const writing = this.writeTail.then(() => this.writeAttempt(input));
+  private enqueueWrite<T>(write: () => Promise<T>): Promise<T> {
+    const writing = this.writeTail.then(write);
     this.writeTail = writing.catch(() => undefined);
     return writing;
+  }
+
+  save(input: SavePractice): Promise<PracticeDetail> {
+    return this.enqueueWrite(() => this.writeAttempt(input));
+  }
+
+  remove(id: string): Promise<void> {
+    return this.enqueueWrite(async () => {
+      const folder = await this.questionFolder(id);
+      const trash = join(this.root, '.trash');
+      await mkdir(trash, { recursive: true });
+      if (!(await lstat(trash)).isDirectory()) throw new PracticeError('回收目录不可用。', 409);
+      const destination = join(trash, id);
+      try {
+        await lstat(destination);
+        throw new PracticeError('回收目录已存在同名题目，请先移走该目录。', 409);
+      } catch (error) {
+        if (!missing(error)) throw error;
+      }
+      await rename(folder, destination);
+    });
   }
 
   private async writeAttempt(input: SavePractice): Promise<PracticeDetail> {
@@ -221,7 +242,11 @@ export class PracticeStore {
     return reports;
   }
 
-  async saveModelReview(id: string, attemptId: string, review: Review): Promise<ReviewReport> {
+  saveModelReview(id: string, attemptId: string, review: Review): Promise<ReviewReport> {
+    return this.enqueueWrite(() => this.writeModelReview(id, attemptId, review));
+  }
+
+  private async writeModelReview(id: string, attemptId: string, review: Review): Promise<ReviewReport> {
     const folder = await this.attemptFolder(id, attemptId);
     const stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
     const name = `模型批改-${stamp}-${randomUUID()}`;

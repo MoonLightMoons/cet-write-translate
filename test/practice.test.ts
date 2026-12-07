@@ -118,6 +118,30 @@ test('review files can arrive independently and are validated for that attempt',
   ]);
 });
 
+test('deleting a question moves every round and review to a recoverable directory', async (t) => {
+  const store = await temporaryStore(t);
+  const first = await store.save({ prompt: '# 要删除的题目', answer: 'First answer.' });
+  const second = await store.save({ practiceId: first.id, prompt: first.attempt.prompt, answer: 'Second answer.' });
+  const other = await store.save({ prompt: '# 保留的题目', answer: '' });
+  const review = JSON.stringify({ version: 1, status: 'complete', annotations: [] });
+  await writeFile(join(first.attempt.folder, 'review.json'), review);
+  const url = await listen(t, makeHttpServer({ store, dist: store.root, async openFolder() {} }).server);
+  const endpoint = `${url}/api/practices/${first.id}/delete`;
+  const remove = (origin: string) => fetch(endpoint, {
+    method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{}',
+  });
+  assert.equal((await remove('https://example.com')).status, 403);
+  assert.equal((await remove(url)).status, 200);
+  assert.deepEqual(await store.list(), [{ id: other.id, title: other.title, attemptCount: 0 }]);
+  assert.equal((await fetch(`${url}/api/practices/${first.id}`)).status, 404);
+  const recovered = join(store.root, '.trash', first.id);
+  assert.equal(await readFile(join(recovered, '000001', 'answer.txt'), 'utf8'), first.attempt.answer);
+  assert.equal(await readFile(join(recovered, '000001', 'review.json'), 'utf8'), review);
+  assert.equal(await readFile(join(recovered, '000002', 'answer.txt'), 'utf8'), second.attempt.answer);
+  assert.equal((await remove(url)).status, 404);
+  await assert.rejects(store.remove('../'), /找不到这道题/);
+});
+
 test('HTTP cannot save from another origin or read arbitrary disk paths', async (t) => {
   const store = await temporaryStore(t);
   const opened: string[] = [];
