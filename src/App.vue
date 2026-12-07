@@ -5,8 +5,10 @@ import type { Judgment, PracticeDetail, PracticeSummary, QuestionOrder, Question
 import { api } from './api.ts';
 import { copyText } from './clipboard.ts';
 import { diffAnswers } from './diff.ts';
+import { useFontPreferences } from './font-preferences.ts';
 import { renderPrompt } from './markdown.ts';
 import { providePanelLayout } from './panel-layout.ts';
+import FontSettings from './FontSettings.vue';
 import ModelReviewDialog from './ModelReviewDialog.vue';
 import PanelResizeHandle from './PanelResizeHandle.vue';
 import PracticeTimer from './PracticeTimer.vue';
@@ -18,6 +20,7 @@ import RoundSelect from './RoundSelect.vue';
 
 const drawerQuery = () => window.matchMedia('(max-width: 820px)');
 const { sizes: panelSizes, style: panelStyle, classes: panelClasses } = providePanelLayout();
+const { fonts, setFont, resetFonts } = useFontPreferences();
 const isDrawerMode = ref(drawerQuery().matches);
 const sidebar = ref(!isDrawerMode.value);
 const practices = ref<PracticeSummary[]>([]);
@@ -107,6 +110,17 @@ function resizeTextarea(el?: HTMLTextAreaElement) {
   el.style.height = `${el.scrollHeight}px`;
   if (window.scrollY !== scrollY) window.scrollTo(scrollX, scrollY);
 }
+
+function resizeVisibleEditors() {
+  if (activeReport.value) return;
+  if (panelSizes.promptHeight === null) resizeTextarea(promptInput.value);
+  if (panelSizes.answerHeight === null) resizeTextarea(answerInput.value);
+}
+
+watch(fonts, () => {
+  resizeVisibleEditors();
+  void document.fonts.ready.then(resizeVisibleEditors);
+}, { flush: 'post' });
 
 const editorWidthSources = [
   () => panelSizes.questionWidth, () => panelSizes.reviewWidth, () => panelSizes.promptRatio,
@@ -541,6 +555,7 @@ onMounted(() => {
   window.addEventListener('keydown', onGlobalKey);
   window.addEventListener('beforeunload', beforeUnload);
   document.addEventListener('visibilitychange', checkVisible);
+  document.fonts.addEventListener('loadingdone', resizeVisibleEditors);
   window.addEventListener('focus', checkVisible);
   reviewTimer = window.setInterval(checkVisible, 2500);
   void refreshList().catch((value: unknown) => { error.value = describe(value); });
@@ -550,6 +565,7 @@ onUnmounted(() => {
   window.removeEventListener('keydown', onGlobalKey);
   window.removeEventListener('beforeunload', beforeUnload);
   document.removeEventListener('visibilitychange', checkVisible);
+  document.fonts.removeEventListener('loadingdone', resizeVisibleEditors);
   window.removeEventListener('focus', checkVisible);
   window.clearInterval(reviewTimer);
   window.clearTimeout(toastTimer);
@@ -568,6 +584,7 @@ onUnmounted(() => {
       </span>
       <span class="brand-title">四六级写译练习室</span>
     </div>
+    <FontSettings :fonts="fonts" @change="setFont" @reset="resetFonts" />
   </header>
 
   <div class="shell" :class="[{ 'sidebar-closed': !sidebar, 'is-drawer': isDrawerMode }, panelClasses]" :style="panelStyle">
