@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui';
-import { fontRegions, maxFontNameLength } from './font-preferences.ts';
+import { computed, ref, shallowRef } from 'vue';
+import { api } from './api.ts';
+import { fontRegions } from './font-preferences.ts';
 import type { FontLanguage, FontPreferences, FontRegion } from './font-preferences.ts';
+import type { SystemFont } from '../shared/fonts.ts';
+import FontSelect from './FontSelect.vue';
 
 defineProps<{ fonts: FontPreferences }>();
 const emit = defineEmits<{
@@ -20,16 +24,35 @@ const commonChinese = [
   ['Noto Serif CJK SC', '思源宋体'], ['LXGW WenKai', '霞鹜文楷'],
 ];
 const commonEnglish = ['Segoe UI', 'Arial', 'Calibri', 'Aptos', 'Verdana', 'Georgia', 'Times New Roman', 'Cambria', 'Consolas'];
+const fallback: SystemFont[] = [
+  ...commonChinese.map(([name, label]) => ({ name, aliases: [label] })),
+  ...commonEnglish.map((name) => ({ name, aliases: [] })),
+].sort((a, b) => a.name.localeCompare(b.name));
+const installed = shallowRef<SystemFont[]>();
+const loading = ref(false);
+const failed = ref(false);
+const options = computed(() => installed.value ?? fallback);
 
-function change(region: FontRegion, lang: FontLanguage, event: Event) {
-  const input = event.target as HTMLInputElement;
-  input.value = input.value.trim();
-  emit('change', region, lang, input.value);
+async function loadFonts() {
+  if (loading.value) return;
+  loading.value = true;
+  failed.value = false;
+  try {
+    installed.value = await api.fonts();
+  } catch {
+    failed.value = true;
+  } finally {
+    loading.value = false;
+  }
+}
+
+function onOpen(open: boolean) {
+  if (open && !installed.value) void loadFonts();
 }
 </script>
 
 <template>
-  <PopoverRoot>
+  <PopoverRoot @update:open="onOpen">
     <PopoverTrigger class="icon-button font-settings-trigger" aria-label="字体设置" title="字体设置">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3.5 17 5-12 5 12M5.2 13h6.6M16 12a3 3 0 0 1 4.5 2.5V19m0-2.5a3 3 0 0 1-5 0c0-2 3-2.5 5-2.5"/></svg>
     </PopoverTrigger>
@@ -37,27 +60,27 @@ function change(region: FontRegion, lang: FontLanguage, event: Event) {
       <PopoverContent class="font-settings-menu" aria-label="字体设置" align="end" :side-offset="8" :collision-padding="8">
         <div class="font-settings-heading">
           <strong>字体设置</strong>
-          <button type="button" class="text-button" @click="emit('reset')">恢复默认</button>
+          <div class="font-settings-actions">
+            <button type="button" class="icon-mini" aria-label="刷新系统字体" title="刷新系统字体" :disabled="loading" @click="loadFonts">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.5M13 2.5v3H10"/></svg>
+            </button>
+            <button type="button" class="text-button" @click="emit('reset')">恢复默认</button>
+          </div>
         </div>
         <div class="font-settings-grid">
           <span></span>
           <span v-for="lang in languages" :key="lang.id" class="font-column-label">{{ lang.label }}</span>
           <template v-for="region in fontRegions" :key="region.id">
             <span class="font-region-label">{{ region.label }}</span>
-            <input v-for="lang in languages" :key="lang.id" type="text" class="font-name-input"
-              :value="fonts[region.id][lang.id]" :list="`cet-fonts-${lang.id}`"
-              :aria-label="`${region.label}${lang.label}字体`" :maxlength="maxFontNameLength"
-              placeholder="默认" autocomplete="off" spellcheck="false"
-              @change="change(region.id, lang.id, $event)">
+            <FontSelect v-for="lang in languages" :key="lang.id" :model-value="fonts[region.id][lang.id]"
+              :label="`${region.label}${lang.label}字体`" :options="options"
+              @update:model-value="emit('change', region.id, lang.id, $event)" />
           </template>
         </div>
-        <datalist id="cet-fonts-zh">
-          <option v-for="[name, label] in commonChinese" :key="name" :value="name">{{ label }}</option>
-        </datalist>
-        <datalist id="cet-fonts-en">
-          <option v-for="name in commonEnglish" :key="name" :value="name"></option>
-        </datalist>
-        <p class="font-settings-note">可选常用字体，或输入本机已安装的字体名。</p>
+        <p class="font-settings-note" role="status">
+          {{ loading ? '正在读取系统字体…' : failed ? '无法读取系统字体，可输入本机字体名。' :
+            installed ? `已读取 ${installed.length} 个系统字体 · 可搜索或输入名称` : '可搜索或输入本机字体名。' }}
+        </p>
       </PopoverContent>
     </PopoverPortal>
   </PopoverRoot>

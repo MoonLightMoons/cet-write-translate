@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
+import { listSystemFonts } from './fonts.ts';
 import { listModels, reviewWithModel } from './model.ts';
 import { PracticeError, PracticeStore } from './store.ts';
 import type { SavePractice } from '../shared/practice.ts';
@@ -87,6 +88,9 @@ export function makeHttpServer({ store, dist, openFolder, onError }: HttpOptions
 
     if (url.pathname.startsWith('/api/')) {
       const parts = url.pathname.split('/').slice(2);
+      if (parts.length === 1 && parts[0] === 'fonts' && req.method === 'GET') {
+        return sendJson(res, 200, await listSystemFonts());
+      }
       if (parts.length === 1 && parts[0] === 'models' && req.method === 'POST') {
         return sendJson(res, 200, await listModels(await jsonBody(req)));
       }

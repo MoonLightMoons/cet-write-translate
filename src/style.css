@@ -75,14 +75,41 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
 }
 .font-settings-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
 .font-settings-heading .text-button { padding: 3px 6px; }
+.font-settings-actions { display: flex; align-items: center; gap: 4px; }
 .font-settings-grid { display: grid; grid-template-columns: max-content repeat(2, minmax(0, 1fr)); align-items: center; gap: 7px; }
 .font-column-label { color: var(--muted); font-size: .75rem; }
 .font-region-label { font-weight: 600; padding-right: 3px; }
-.font-name-input {
-  width: 100%; min-width: 0; min-height: 34px; padding: 5px 7px;
+.font-picker { min-width: 0; }
+.font-picker-anchor {
+  display: flex; align-items: center; min-width: 0; min-height: 34px;
   border: 1px solid var(--line-strong); border-radius: 6px; background: var(--paper-soft); color: var(--ink);
+}
+.font-picker-anchor:focus-within { border-color: var(--green); }
+.font-name-input {
+  flex: 1; width: 0; min-width: 0; padding: 5px 7px; border: 0; outline: 0; background: transparent; color: inherit;
   font-size: .8rem;
 }
+.font-name-input:focus-visible { outline: none; }
+.font-picker-toggle {
+  display: grid; place-items: center; flex: none; width: 23px; min-height: 30px; padding: 0;
+  border: 0; border-radius: 5px; background: transparent; color: var(--muted);
+}
+.font-picker-toggle:hover { background: var(--light-green); color: var(--green); }
+.font-picker-toggle svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.font-dropdown {
+  z-index: 29; width: max(220px, var(--reka-combobox-trigger-width)); max-width: var(--reka-combobox-content-available-width);
+  max-height: min(280px, var(--reka-combobox-content-available-height)); padding: 4px;
+  border: 1px solid var(--line-strong); border-radius: 8px; background: var(--paper); color: var(--ink);
+  box-shadow: 0 8px 22px #14221b21, 0 2px 5px #14221b12; font-size: .8rem;
+}
+.font-dropdown-list { min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+.font-option {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px;
+  border-radius: 5px; cursor: pointer; overflow-wrap: anywhere;
+}
+.font-option[data-highlighted], .font-option[data-state="checked"] { background: var(--active-bg); color: var(--green-strong); }
+.font-option-label { min-width: 0; }
+.font-option-label small { display: block; font-size: .7rem; color: var(--muted); }
 .font-settings-note { margin: 10px 0 0; color: var(--muted); font-size: .72rem; line-height: 1.5; }
 
 .shell {

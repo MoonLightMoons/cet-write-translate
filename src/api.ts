@@ -1,4 +1,5 @@
 import type { ModelConnection, ModelReviewRequest, PracticeDetail, PracticeSummary, QuestionOrder, ReviewReport, SavePractice } from '../shared/practice.ts';
+import type { SystemFont } from '../shared/fonts.ts';
 
 const base = '/api/practices';
 const practiceUrl = (id: string, attempt?: string) => `${base}/${encodeURIComponent(id)}${attempt ? '/' + encodeURIComponent(attempt) : ''}`;
@@ -16,6 +17,7 @@ async function request<T>(path: string, body?: object): Promise<T> {
 }
 
 export const api = {
+  fonts: () => request<SystemFont[]>('/api/fonts'),
   list: () => request<PracticeSummary[]>(base),
   order: () => request<QuestionOrder>('/api/question-order'),
   setOrder: (input: QuestionOrder) => request<QuestionOrder>('/api/question-order', input),
