@@ -6,7 +6,9 @@ import { api } from './api.ts';
 import { copyText } from './clipboard.ts';
 import { diffAnswers } from './diff.ts';
 import { renderPrompt } from './markdown.ts';
+import { providePanelLayout } from './panel-layout.ts';
 import ModelReviewDialog from './ModelReviewDialog.vue';
+import PanelResizeHandle from './PanelResizeHandle.vue';
 import PracticeTimer from './PracticeTimer.vue';
 import QuestionActions from './QuestionActions.vue';
 import QuestionSort from './QuestionSort.vue';
@@ -15,6 +17,7 @@ import ReviewSidebar from './ReviewSidebar.vue';
 import RoundSelect from './RoundSelect.vue';
 
 const drawerQuery = () => window.matchMedia('(max-width: 820px)');
+const { sizes: panelSizes, style: panelStyle, classes: panelClasses } = providePanelLayout();
 const isDrawerMode = ref(drawerQuery().matches);
 const sidebar = ref(!isDrawerMode.value);
 const practices = ref<PracticeSummary[]>([]);
@@ -105,14 +108,18 @@ function resizeTextarea(el?: HTMLTextAreaElement) {
   if (window.scrollY !== scrollY) window.scrollTo(scrollX, scrollY);
 }
 
-watch([prompt, promptMode, activeReport], () => {
-  if (!activeReport.value && promptMode.value === 'edit') {
+const editorWidthSources = [
+  () => panelSizes.questionWidth, () => panelSizes.reviewWidth, () => panelSizes.promptRatio,
+  sidebar, hasSavedAnswer,
+];
+watch([prompt, promptMode, activeReport, () => panelSizes.promptHeight, ...editorWidthSources], () => {
+  if (!activeReport.value && promptMode.value === 'edit' && panelSizes.promptHeight === null) {
     void nextTick(() => resizeTextarea(promptInput.value));
   }
 }, { flush: 'post' });
 
-watch([answer, answerMode, activeReport], () => {
-  if (!activeReport.value && answerMode.value === 'edit') {
+watch([answer, answerMode, activeReport, () => panelSizes.answerHeight, ...editorWidthSources], () => {
+  if (!activeReport.value && answerMode.value === 'edit' && panelSizes.answerHeight === null) {
     void nextTick(() => resizeTextarea(answerInput.value));
   }
 }, { flush: 'post' });
@@ -563,7 +570,7 @@ onUnmounted(() => {
     </div>
   </header>
 
-  <div class="shell" :class="{ 'sidebar-closed': !sidebar, 'is-drawer': isDrawerMode }">
+  <div class="shell" :class="[{ 'sidebar-closed': !sidebar, 'is-drawer': isDrawerMode }, panelClasses]" :style="panelStyle">
     <div v-if="isDrawerMode && sidebar" class="sidebar-backdrop" aria-hidden="true" @click="sidebar = false"></div>
     <aside v-show="sidebar" id="question-list" class="sidebar" :class="{ 'as-drawer': isDrawerMode }" aria-label="题目列表">
       <div class="sidebar-head">
@@ -607,6 +614,8 @@ onUnmounted(() => {
         </li>
       </ul>
     </aside>
+    <PanelResizeHandle v-if="sidebar && !isDrawerMode" class="question-width-handle"
+      panel="questionWidth" label="调整题目栏宽度" axis="x" target="previous" :min="190" :max="480" :min-other="420" />
 
     <main class="workspace">
       <header class="workspace-head">
@@ -641,7 +650,7 @@ onUnmounted(() => {
               @select="selectedAnnotationId = $event" @close="selectedAnnotationId = ''"
               @hover="hoveredAnnotationId = $event" @notify="notify" />
             <div v-else class="editor-grid">
-              <section class="editor-pane" aria-labelledby="prompt-title">
+              <section class="editor-pane prompt-pane" aria-labelledby="prompt-title">
                 <div class="pane-head">
                   <h2 id="prompt-title">题面</h2>
                   <div class="segmented" role="group" aria-label="题面显示方式">
@@ -656,8 +665,11 @@ onUnmounted(() => {
                   <div v-if="prompt.trim()" class="markdown-content" v-html="preview"></div>
                   <p v-else class="placeholder">暂无题面</p>
                 </div>
+                <PanelResizeHandle panel="promptHeight" label="调整题面高度" axis="y" target="parent" :min="180" :max="1600" />
               </section>
-              <section class="editor-pane" aria-labelledby="answer-title">
+              <PanelResizeHandle class="editor-width-handle" panel="promptRatio" label="调整题面与答题区宽度"
+                axis="x" target="previous" :min="180" :max="1600" :min-other="200" />
+              <section class="editor-pane answer-pane" aria-labelledby="answer-title">
                 <div class="pane-head">
                   <h2 id="answer-title">我的英文答案</h2>
                   <div class="pane-head-meta">
@@ -701,6 +713,7 @@ onUnmounted(() => {
                         v-else-if="segment.type === 'insert'" class="diff-ins">{{ segment.text }}</ins><template
                         v-else>{{ segment.text }}</template></template></div>
                 </div>
+                <PanelResizeHandle panel="answerHeight" label="调整答题区高度" axis="y" target="parent" :min="220" :max="1600" />
               </section>
             </div>
             <footer role="status">
@@ -710,13 +723,20 @@ onUnmounted(() => {
               </span>
             </footer>
           </div>
-          <ReviewSidebar v-if="current && hasSavedAnswer" :key="current.attempt.folder" :reports="reports" :active-report="activeReport"
-            :unavailable="reviewUnavailable" :selected-id="selectedAnnotationId" :active-filter="reviewFilter"
-            :hovered-id="hoveredAnnotationId" :busy="busy"
-            :dirty="dirty" :checking="checkingReview" :folder="current.attempt.folder"
-            @select-report="selectReport" @return-to-answer="returnToAnswer" @select="selectedAnnotationId = $event"
-            @filter="reviewFilter = $event" @hover="hoveredAnnotationId = $event"
-            @refresh="refreshReview(true)" @copy-folder="copyFolderPath" @model-review="modelDialog?.show()" />
+          <template v-if="current && hasSavedAnswer">
+            <PanelResizeHandle class="review-width-handle" panel="reviewWidth" label="调整批改栏宽度"
+              axis="x" target="next" :min="210" :max="520" :min-other="360" />
+            <div class="review-region">
+              <ReviewSidebar :key="current.attempt.folder" :reports="reports" :active-report="activeReport"
+                :unavailable="reviewUnavailable" :selected-id="selectedAnnotationId" :active-filter="reviewFilter"
+                :hovered-id="hoveredAnnotationId" :busy="busy"
+                :dirty="dirty" :checking="checkingReview" :folder="current.attempt.folder"
+                @select-report="selectReport" @return-to-answer="returnToAnswer" @select="selectedAnnotationId = $event"
+                @filter="reviewFilter = $event" @hover="hoveredAnnotationId = $event"
+                @refresh="refreshReview(true)" @copy-folder="copyFolderPath" @model-review="modelDialog?.show()" />
+              <PanelResizeHandle panel="reviewHeight" label="调整批改栏高度" axis="y" target="parent" :min="160" :max="1600" />
+            </div>
+          </template>
         </div>
       </div>
     </main>

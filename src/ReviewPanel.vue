@@ -8,6 +8,7 @@ import { copyText } from './clipboard.ts';
 import { renderPrompt } from './markdown.ts';
 import { paintPrompt, projectPrompt } from './prompt-marks.ts';
 import { judgmentLabel, kindLabel, reviewStatus, taskLabel } from './review-labels.ts';
+import PanelResizeHandle from './PanelResizeHandle.vue';
 
 const props = defineProps<{
   prompt: string;
@@ -430,11 +431,14 @@ onUnmounted(() => {
   <div ref="grid" class="editor-grid review-grid" @click="interact" @keydown="interact"
     @pointerover="onGridOver" @pointerleave="onGridLeave"
     @pointerdown="pressedInGrid = $event.isPrimary && $event.button === 0" @lostpointercapture="endDrag">
-    <section class="editor-pane" aria-labelledby="review-prompt-title">
+    <section class="editor-pane prompt-pane" aria-labelledby="review-prompt-title">
       <div class="pane-head"><h2 id="review-prompt-title">题面</h2></div>
       <div class="reading-surface"><div class="markdown-content reviewed-prompt" v-html="resolved.prompt"></div></div>
+      <PanelResizeHandle panel="promptHeight" label="调整题面高度" axis="y" target="parent" :min="180" :max="1600" />
     </section>
-    <section class="editor-pane" aria-labelledby="review-answer-title">
+    <PanelResizeHandle class="editor-width-handle" panel="promptRatio" label="调整题面与答题区宽度"
+      axis="x" target="previous" :min="180" :max="1600" :min-other="200" />
+    <section class="editor-pane answer-pane" aria-labelledby="review-answer-title">
       <div class="pane-head">
         <h2 id="review-answer-title">我的英文原稿</h2>
         <span v-if="activeFilter !== 'all'" class="filter-pill" :class="'tone-' + activeFilter">
@@ -446,6 +450,7 @@ onUnmounted(() => {
           :data-change-target="piece.changeTarget || undefined" role="button" tabindex="0" :aria-label="'查看批注：' + piece.text"><del
             v-if="piece.removed" class="original-removal">{{ piece.text }}</del><template v-else>{{ piece.text }}</template></mark><template
           v-else>{{ piece.text }}</template></template></div>
+      <PanelResizeHandle panel="answerHeight" label="调整答题区高度" axis="y" target="parent" :min="220" :max="1600" />
     </section>
   </div>
 
