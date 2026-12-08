@@ -3,7 +3,7 @@ import { constants } from 'node:fs';
 import { copyFile, lstat, mkdir, mkdtemp, open, readdir, rename, rmdir, unlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import MarkdownIt from 'markdown-it';
-import { MAX_ANSWER_LENGTH, MAX_PROMPT_LENGTH } from '../shared/practice.ts';
+import { MAX_ANSWER_LENGTH, MAX_EXAMPLE_LENGTH, MAX_PROMPT_LENGTH } from '../shared/practice.ts';
 import type { PracticeDetail, PracticeSummary, QuestionOrder, Review, ReviewReport, ReviewState, SavePractice } from '../shared/practice.ts';
 import { parseReview } from './review.ts';
 
@@ -14,6 +14,7 @@ const namedReviewPattern = /^review\.([\p{L}\p{N}][\p{L}\p{M}\p{N}_-]{0,63})\.js
 const markdown = new MarkdownIt({ html: false });
 const maxOriginalBytes = 160_000;
 const maxReviewBytes = 768_000;
+const exampleFile = 'example.md';
 const orderFile = 'question-order.json';
 const maxOrderBytes = 512_000;
 
@@ -196,6 +197,36 @@ export class PracticeStore {
 
   save(input: SavePractice): Promise<PracticeDetail> {
     return this.enqueueWrite(() => this.writeAttempt(input));
+  }
+
+  async example(id: string): Promise<{ text: string }> {
+    const folder = await this.questionFolder(id);
+    try {
+      const text = await readText(join(folder, exampleFile), MAX_EXAMPLE_LENGTH * 4 + 3);
+      if (text.length > MAX_EXAMPLE_LENGTH) throw new Error('Example is too long.');
+      return { text };
+    } catch (error) {
+      if (missing(error)) return { text: '' };
+      throw new PracticeError(`无法读取 ${exampleFile}。请检查文件大小、权限和 UTF-8 编码。`, 409);
+    }
+  }
+
+  saveExample(id: string, input: unknown): Promise<{ text: string }> {
+    return this.enqueueWrite(async () => {
+      const text = input && typeof input === 'object' && 'text' in input ? input.text : undefined;
+      if (typeof text !== 'string') throw new PracticeError('请提供范文文本。', 400);
+      if (text.length > MAX_EXAMPLE_LENGTH) throw new PracticeError('范文太长。', 400);
+      const folder = await this.questionFolder(id);
+      const temp = join(folder, `.example-${randomUUID()}.tmp`);
+      const content = text.trim() ? text : '';
+      try {
+        await writeFile(temp, content, { flag: 'wx' });
+        await rename(temp, join(folder, exampleFile));
+      } finally {
+        await unlink(temp).catch(() => undefined);
+      }
+      return { text: content };
+    });
   }
 
   remove(id: string): Promise<void> {

@@ -508,6 +508,33 @@ html[data-panel-resizing="y"], html[data-panel-resizing="y"] * { cursor: row-res
   transition: border-color var(--ease), box-shadow var(--ease);
 }
 .editor-pane:focus-within { border-color: #8ba999; box-shadow: 0 1px 3px #18241f0d, 0 8px 24px #1c3f3210; }
+.example-panel {
+  margin-bottom: 12px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--paper);
+}
+.example-head { display: flex; align-items: center; gap: 8px; padding-right: 9px; }
+.example-toggle {
+  display: flex; align-items: center; gap: 7px; flex: 1; min-height: 36px; padding: 6px 11px;
+  border: 0; border-radius: 8px; background: transparent; color: var(--green-strong);
+  font-size: .84rem; font-weight: 650; text-align: start;
+}
+.example-toggle:hover { background: var(--paper-soft); }
+.example-toggle svg {
+  width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor;
+  stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;
+}
+.example-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+.example-content { border-top: 1px solid var(--line); padding: 12px; }
+.example-preview {
+  max-height: min(45vh, 26rem); overflow: auto; overflow-wrap: anywhere;
+  font-family: var(--font-answer, inherit);
+}
+.example-form { display: grid; gap: 8px; }
+.example-form .example-input {
+  min-height: 150px; max-height: 65vh; padding: 10px 12px; resize: vertical;
+  border: 1px solid var(--line); border-radius: 7px; background: var(--paper-soft);
+  font-family: var(--font-answer, inherit);
+}
+.example-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .resized-prompt .prompt-pane { height: var(--prompt-height); }
 .resized-answer .answer-pane { height: var(--answer-height); }
 .resized-prompt .prompt-pane, .resized-answer .answer-pane { min-height: 0; }

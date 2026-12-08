@@ -106,6 +106,10 @@ export function makeHttpServer({ store, dist, openFolder, onError }: HttpOptions
           await store.remove(parts[1]);
           return sendJson(res, 200, { ok: true });
         }
+        if (parts.length === 3 && parts[2] === 'example') {
+          if (req.method === 'GET') return sendJson(res, 200, await store.example(parts[1]));
+          if (req.method === 'POST') return sendJson(res, 200, await store.saveExample(parts[1], await jsonBody(req)));
+        }
         if ((parts.length === 2 || parts.length === 3) && req.method === 'GET') {
           return sendJson(res, 200, await store.detail(parts[1], parts[2]));
         }

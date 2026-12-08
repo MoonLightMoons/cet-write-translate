@@ -6,8 +6,9 @@ import { api } from './api.ts';
 import { copyText } from './clipboard.ts';
 import { diffAnswers } from './diff.ts';
 import { useFontPreferences } from './font-preferences.ts';
-import { renderPrompt } from './markdown.ts';
+import { renderMarkdown } from './markdown.ts';
 import { providePanelLayout } from './panel-layout.ts';
+import ExamplePanel from './ExamplePanel.vue';
 import FontSettings from './FontSettings.vue';
 import ModelReviewDialog from './ModelReviewDialog.vue';
 import PanelResizeHandle from './PanelResizeHandle.vue';
@@ -56,20 +57,23 @@ const promptInput = ref<HTMLTextAreaElement>();
 const answerInput = ref<HTMLTextAreaElement>();
 const importInput = ref<HTMLInputElement>();
 const confirmDialog = ref<HTMLDialogElement>();
+const confirmingExample = ref(false);
 const deleteDialog = ref<HTMLDialogElement>();
 const pendingDelete = shallowRef<PracticeSummary>();
 const modelDialog = ref<InstanceType<typeof ModelReviewDialog>>();
 const practiceTimer = ref<InstanceType<typeof PracticeTimer>>();
+const examplePanel = ref<InstanceType<typeof ExamplePanel>>();
 let resolveConfirm: ((choice: 'save' | 'discard' | 'cancel') => void) | undefined;
 
 const dirty = computed(() => current.value
   ? prompt.value !== current.value.attempt.prompt || answer.value !== current.value.attempt.answer
   : Boolean(prompt.value || answer.value));
+const exampleDirty = computed(() => examplePanel.value?.dirty ?? false);
 const hasSavedAnswer = computed(() => Boolean(current.value?.attempt.answer.trim()));
 const canSave = computed(() => !busy.value && dirty.value && Boolean(prompt.value.trim()) &&
   (!hasSavedAnswer.value || Boolean(answer.value.trim())));
 const title = computed(() => current.value?.title ?? '新建练习');
-const preview = computed(() => renderPrompt(prompt.value));
+const preview = computed(() => renderMarkdown(prompt.value));
 const words = computed(() => answer.value.match(/[\p{Script=Latin}\p{N}]+(?:['’\u2010-][\p{Script=Latin}\p{N}]+)*/gu)?.length ?? 0);
 const sentences = computed(() => {
   const trimmed = answer.value.trim();
@@ -230,21 +234,25 @@ function onDialogClick(event: MouseEvent) {
   if (event.target === confirmDialog.value) settleConfirm('cancel');
 }
 
-async function guard(): Promise<boolean> {
-  if (!dirty.value) return true;
+async function guard(changesQuestion: boolean): Promise<boolean> {
+  if (changesQuestion && examplePanel.value?.saving) return false;
+  const exampleChanged = changesQuestion && exampleDirty.value;
+  if (!dirty.value && !exampleChanged) return true;
   const dialog = confirmDialog.value;
-  if (!dialog) return window.confirm('这份作答还没有保存。放弃当前编辑？');
+  if (!dialog) return window.confirm('放弃未保存的编辑？');
+  confirmingExample.value = exampleChanged;
   const choice = await new Promise<'save' | 'discard' | 'cancel'>((resolve) => {
     resolveConfirm = resolve;
     dialog.showModal();
   });
   if (choice === 'discard') return true;
-  if (choice === 'save') return await save();
-  return false;
+  if (choice !== 'save') return false;
+  if (exampleChanged && !(await examplePanel.value?.save())) return false;
+  return !dirty.value || await save();
 }
 
 function beforeUnload(event: BeforeUnloadEvent) {
-  if (dirty.value) event.preventDefault();
+  if (dirty.value || exampleDirty.value) event.preventDefault();
 }
 
 function resetPreviousDiff() {
@@ -415,7 +423,7 @@ function clearWorkspace() {
 }
 
 async function newPractice() {
-  if (busy.value || !(await guard())) return;
+  if (busy.value || !(await guard(true))) return;
   clearWorkspace();
   if (isDrawerMode.value) sidebar.value = false;
   await nextTick();
@@ -423,7 +431,7 @@ async function newPractice() {
 }
 
 function requestDelete(item: PracticeSummary) {
-  if (busy.value) return;
+  if (busy.value || (current.value?.id === item.id && examplePanel.value?.saving)) return;
   pendingDelete.value = item;
   deleteDialog.value?.showModal();
 }
@@ -453,7 +461,7 @@ async function removeQuestion() {
 
 async function load(id: string, attempt?: string) {
   if (busy.value || (id === current.value?.id && (!attempt || attempt === current.value.attempt.id))) return;
-  if (!(await guard())) return;
+  if (!(await guard(id !== current.value?.id))) return;
   error.value = '';
   busy.value = true;
   try {
@@ -661,6 +669,8 @@ onUnmounted(() => {
       <div class="work-layout-container">
         <div class="work-layout" :class="{ 'has-review-sidebar': hasSavedAnswer }">
           <div class="editor-region">
+            <ExamplePanel v-if="current" ref="examplePanel" :key="current.id" :practice-id="current.id"
+              :disabled="busy" @notify="notify" />
             <ReviewPanel v-if="current && activeReport" :key="current.attempt.folder + '/' + activeReport.file"
               :prompt="current.attempt.prompt" :answer="current.attempt.answer" :review="activeReport.review"
               :selected-id="selectedAnnotationId" :active-filter="reviewFilter" :hovered-id="hoveredAnnotationId"
@@ -763,11 +773,12 @@ onUnmounted(() => {
     @cancel.prevent="settleConfirm('cancel')" @click="onDialogClick">
     <div class="confirm-box">
       <h2 id="confirm-title">有未保存的编辑</h2>
-      <p>当前作答还没有保存，切换后会丢失未保存的修改。</p>
+      <p>{{ confirmingExample ? '切换题目会丢失未保存的编辑。' : '当前作答还没有保存，切换后会丢失未保存的修改。' }}</p>
       <div class="confirm-actions">
         <button type="button" class="control" @click="settleConfirm('cancel')">继续编辑</button>
         <button type="button" class="control danger-outline" @click="settleConfirm('discard')">放弃修改</button>
-        <button v-if="canSave" type="button" class="control primary" @click="settleConfirm('save')">保存并继续</button>
+        <button v-if="canSave || (confirmingExample && !dirty)" type="button" class="control primary"
+          @click="settleConfirm('save')">保存并继续</button>
       </div>
     </div>
   </dialog>
@@ -776,8 +787,8 @@ onUnmounted(() => {
     @cancel.prevent="cancelDelete" @click.self="cancelDelete" @keydown.stop>
     <div class="confirm-box">
       <h2 id="delete-title">删除题目？</h2>
-      <p>「{{ pendingDelete?.title }}」及其所有作答、批改将移入回收目录。</p>
-      <p v-if="pendingDelete?.id === current?.id && dirty">当前未保存的修改将丢失。</p>
+      <p>「{{ pendingDelete?.title }}」及其范文、作答和批改将移入回收目录。</p>
+      <p v-if="pendingDelete?.id === current?.id && (dirty || exampleDirty)">当前未保存的修改将丢失。</p>
       <div class="confirm-actions">
         <button class="control" type="button" autofocus @click="cancelDelete">取消</button>
         <button class="control danger-outline" type="button" @click="removeQuestion">删除</button>

@@ -5,7 +5,7 @@ import type { Judgment, Review } from '../shared/practice.ts';
 import { locate, markPieces, normalizeLines, previewOption } from './annotations.ts';
 import type { Located, MarkRange } from './annotations.ts';
 import { copyText } from './clipboard.ts';
-import { renderPrompt } from './markdown.ts';
+import { renderMarkdown } from './markdown.ts';
 import { paintPrompt, projectPrompt } from './prompt-marks.ts';
 import { judgmentLabel, kindLabel, reviewStatus, taskLabel } from './review-labels.ts';
 import PanelResizeHandle from './PanelResizeHandle.vue';
@@ -81,7 +81,7 @@ const currentIndex = computed(() => navigableIds.value.indexOf(props.selectedId)
 const resolved = computed(() => {
   const prompt = document.createElement('div');
   // markdown-it escapes raw HTML; the remaining markup is only the rendered prompt.
-  prompt.innerHTML = renderPrompt(props.prompt);
+  prompt.innerHTML = renderMarkdown(props.prompt);
   const projection = projectPrompt(prompt);
   const answer = normalizeLines(props.answer);
   const locations = new Map<string, Map<string, Located>>();

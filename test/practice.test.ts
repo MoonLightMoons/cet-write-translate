@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
+import { MAX_EXAMPLE_LENGTH } from '../shared/practice.ts';
 import { makeHttpServer } from '../server/http.ts';
 import { PracticeStore } from '../server/store.ts';
 
@@ -116,6 +117,40 @@ test('review files can arrive independently and are validated for that attempt',
     { file: 'review.broken.json', title: 'broken', state: 'invalid', message: 'review.broken.json 的 JSON 格式有误。' },
     { file: 'review.语法专项.json', title: '语法专项', state: 'ready', review: named },
   ]);
+});
+
+test('a Markdown example belongs to the question and can be edited independently of attempts', async (t) => {
+  const store = await temporaryStore(t);
+  const prompt = '# 请翻译';
+  const first = await store.save({ prompt, answer: '' });
+  const exampleFile = join(store.root, first.id, 'example.md');
+  const url = await listen(t, makeHttpServer({ store, dist: store.root, async openFolder() {} }).server);
+  const endpoint = `${url}/api/practices/${first.id}/example`;
+  const update = (body: object) => fetch(endpoint, {
+    method: 'POST', headers: { origin: url, 'content-type': 'application/json' }, body: JSON.stringify(body),
+  });
+  assert.deepEqual(await (await fetch(endpoint)).json(), { text: '' });
+  const example = 'A **reference translation**.\n\n来源：课程讲义。';
+  await writeFile(exampleFile, example);
+  assert.deepEqual(await (await fetch(endpoint)).json(), { text: example });
+  assert.equal((await update({ text: 'x'.repeat(MAX_EXAMPLE_LENGTH + 1) })).status, 400);
+  assert.equal(await readFile(exampleFile, 'utf8'), example);
+  assert.equal((await update({ text: 1 })).status, 400);
+  assert.equal((await update({ text: 'A revised example.' })).status, 200);
+  assert.equal(await readFile(exampleFile, 'utf8'), 'A revised example.');
+  assert.deepEqual(await store.detail(first.id), first);
+  await store.save({ practiceId: first.id, prompt, answer: 'My translation.' });
+  await store.save({ practiceId: first.id, prompt, answer: 'My revised translation.' });
+  assert.deepEqual(await (await fetch(endpoint)).json(), { text: 'A revised example.' });
+  assert.equal((await store.detail(first.id, '000001')).attempt.answer, 'My translation.');
+  assert.equal((await update({ text: '' })).status, 200);
+  assert.deepEqual(await store.example(first.id), { text: '' });
+  await writeFile(exampleFile, Buffer.from([0xff]));
+  assert.equal((await fetch(endpoint)).status, 409);
+  assert.equal((await fetch(`${url}/api/practices/${first.id}`)).status, 200);
+  await store.remove(first.id);
+  assert.equal((await fetch(endpoint)).status, 404);
+  assert.deepEqual(await readFile(join(store.root, '.trash', first.id, 'example.md')), Buffer.from([0xff]));
 });
 
 test('deleting a question moves every round and review to a recoverable directory', async (t) => {
